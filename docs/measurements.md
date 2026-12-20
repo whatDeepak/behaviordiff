@@ -35,3 +35,18 @@ So at most **11** bot npm bumps from 4 projects, and 4 of the 5 `package.json`-o
 Also found: maintainer-made `deps: <pkg>@<version>` commits (not bots), e.g. mime-types (`mime-db@1.54.0` `31561ea`, many older), accepts (`negotiator@0.6.3` `7847918`), cookie-parser (`mocha@9.2.2` `53edbda`, `cookie@0.7.2` `ccf1f54`), debug (`ms@2.1.2` `db306db`). Most predate 2023, so resolving their old dependency trees today needs `npm install --before=<commit date>` to avoid drift.
 
 Lockfiles: 5 of 8 repos commit none. For those, "old/new lockfile" means one generated from the old/new `package.json` with `npm install --package-lock-only --ignore-scripts --before=<commit date>`. This is a registry call per bump and is a design change to confirm, not assumed.
+
+### Candidate extra repos, checked 2026-12-21 (public GitHub pages only, nothing cloned)
+
+My first guesses were mostly wrong (no bot config, or no lockfile). Result of reading 17 candidates. npm bot commits are Dependabot commits that change npm deps, since 2024-12-21 unless noted.
+
+| Repo | Lockfile | npm bot commits | `npm test` | Notes |
+| --- | --- | --- | --- | --- |
+| sinonjs/sinon | package-lock.json | about 17 | full `npm test` needs puppeteer browsers; `npm run test-node` is mocha, local | Best source of bumps. Needs the test command to be `test-node` |
+| fastify/fast-json-stringify | none | about 8 | `node --test` + c8 + tstyche, local | |
+| expressjs/express | none | 7 (devDeps, first page only) | mocha; connect-redis devDep, Redis need unverified | |
+| jshttp/mime-db | none | 3 (undici devDep) | mocha, local (test files not read) | |
+| expressjs/morgan | none | 1, on-finished is a runtime dep | mocha, local | Only runtime-dependency bump seen |
+| pillarjs/send, finalhandler; expressjs/body-parser, serve-static | none | 1 to 2 each, devDeps | mocha, local | Too few each |
+| markdown-it, luxon, uuid, path-to-regexp, validator.js, js-yaml, weak-lru-cache | various | 0 to 1 | js-yaml needs network | No bot history; skipped |
+| ai/nanoid | pnpm-lock.yaml | 9, mostly vite | pnpm; prebuild test not read | Needs pnpm; skipped |
