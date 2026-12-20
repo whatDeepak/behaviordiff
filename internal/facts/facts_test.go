@@ -119,11 +119,11 @@ func TestDiff(t *testing.T) {
 	}
 }
 
-// Real traces from Day 2 (runs/ is gitignored, so this skips on a fresh checkout).
+// Real traces from Day 2 (kept outside the repo in ~/bdiff-runs, so this skips on a fresh checkout).
 func TestDay2Traces(t *testing.T) {
-	dir := "../../runs/day2"
+	dir := filepath.Join(os.Getenv("HOME"), "bdiff-runs", "day2")
 	if _, err := os.Stat(dir); err != nil {
-		t.Skip("no runs/day2")
+		t.Skip("no ~/bdiff-runs/day2")
 	}
 	get := func(name string) []Fact {
 		f, err := os.Open(filepath.Join(dir, name, "trace.txt"))
