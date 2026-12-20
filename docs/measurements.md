@@ -19,7 +19,7 @@ Flag rule: a fact is reported only if it is absent from every old-lockfile run a
 
 ## Benign bump list
 
-**Status: NOT selected yet. The 8 approved repositories do not yield 20 qualifying bumps.** Cloned 2026-12-21 into `~/bdiff-samples` (outside the repo), no code from them executed. Selection waits on a user decision (see progress.md).
+**Status: selected, see the final section below. The 8 first-approved repositories alone did not yield 20 qualifying bumps.** Cloned 2026-12-21 into `~/bdiff-samples` (outside the repo), no code from them executed. Five more repositories were then approved (see decisions.md).
 
 Bot (Dependabot/Renovate) commits in the 8 approved repos, 46 in total:
 
@@ -50,3 +50,34 @@ My first guesses were mostly wrong (no bot config, or no lockfile). Result of re
 | pillarjs/send, finalhandler; expressjs/body-parser, serve-static | none | 1 to 2 each, devDeps | mocha, local | Too few each |
 | markdown-it, luxon, uuid, path-to-regexp, validator.js, js-yaml, weak-lru-cache | various | 0 to 1 | js-yaml needs network | No bot history; skipped |
 | ai/nanoid | pnpm-lock.yaml | 9, mostly vite | pnpm; prebuild test not read | Needs pnpm; skipped |
+
+## Benign set: the 20 bumps (selected 2026-12-21, before any trace was analysed; FROZEN)
+
+Machine-readable list: `benign/bumps.json` (checked against the cloned git history: every commit is by dependabot, with matching date, package and versions).
+
+Selection rule, applied by hand to the Dependabot npm commits in the 9 cloned projects: (1) the bump must change a package a test run can plausibly load: runtime dependencies, the test runner or coverage tool, or a library the tests use; (2) skip lint plugins, type tooling, build-only and fetch-script-only packages, GitHub Actions; (3) at most 5 per project, spread across projects, with runtime-dependency bumps preferred; (4) no choice depends on any trace result. Alternates (used only if a pair cannot be built or installed at all, never because of a trace result): sinon `dae4feab`, `45c15368`; express hbs `4fe723da`; mime-db `ba120a7`; cookie `f05b197`.
+
+| id | project | commit | package | from to | kind | lockfile |
+| --- | --- | --- | --- | --- | --- | --- |
+| b01 | sinon | 15b32557 | js-yaml | 4.2.0 to 4.3.0 | dev | committed |
+| b02 | sinon | e5f735f4 | ws | 8.20.0 to 8.21.1 | prod | committed |
+| b03 | sinon | 040aa0d5 | npm-patches group (10) | | prod | committed |
+| b04 | sinon | 415382f4 | undici | 6.25.0 to 6.27.0 | dev | committed |
+| b05 | sinon | ce320f88 | npm-patches group (5) | | dev | committed |
+| b06 | fast-json-stringify | 6196a65 | fast-uri | 3.1.2 to 4.0.0 | prod | generated |
+| b07 | fast-json-stringify | e4c56af | json-schema-ref-resolver | 2.0.1 to 3.0.0 | prod | generated |
+| b08 | fast-json-stringify | 474249f | @fastify/merge-json-schemas | 0.1.1 to 0.2.0 | prod | generated |
+| b09 | fast-json-stringify | d4d96ed | fast-uri | 2.4.0 to 3.0.0 | prod | generated |
+| b10 | fast-json-stringify | 2feaab4 | c8 | 11.0.0 to 12.0.0 | dev | generated |
+| b11 | express | 7ef98448 | morgan | 1.12.0 to 1.12.1 | dev | generated |
+| b12 | express | ba006766 | morgan | 1.10.1 to 1.11.0 | dev | generated |
+| b13 | express | a3714473 | hbs | 4.2.0 to 4.2.1 | dev | generated |
+| b14 | morgan | 1d006e6 | on-finished | 2.3.0 to 2.4.1 | prod | generated |
+| b15 | mime-types | 636cd1b | mocha | 10.2.0 to 10.8.2 | dev | generated |
+| b16 | cookie | e8db32e | npm_and_yarn group (6) | | prod | committed |
+| b17 | cookie | 9e41cf1 | npm_and_yarn group (4) | | prod | committed |
+| b18 | cookie | 347bcd2 | lodash | | dev | committed |
+| b19 | content-type | e95453c | npm_and_yarn group (2) | | dev | committed |
+| b20 | content-type | 5d8c14e | brace-expansion | | dev | committed |
+
+Known weaknesses of this set, stated up front: 7 projects (not 9, since accepts/cookie-parser/mime-db/etc. gave no usable bump); 5 bumps are Dependabot groups, which change several packages at once; 12 of 20 use generated lockfiles; the "prod"/"dev" label is Dependabot's title prefix, not verified against the resolved tree. Sample projects that cannot run offline are counted in Coverage and their bumps are reported "not runnable", not replaced.

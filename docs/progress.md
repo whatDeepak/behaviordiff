@@ -8,12 +8,11 @@
 - Go skeleton: `go.mod`, `cmd/behaviordiff` (`version` command) with tests, `.gitignore`.
 - Correction: the Day 0 "gofmt clean" check was wrong (PowerShell expanded the command, so it printed nothing). The two Go files lacked a trailing newline; fixed on Day 1.
 
-## Day 1 (2026-12-21) - NOT COMPLETE
+## Day 1 (2026-12-21)
 
-Done:
 - Pass/fail table written and committed (`efd95cf`) before any trace exists. Frozen.
 - 5 malicious fixtures built by `fixtures/build.sh` (v1 and v2 tarballs, old/new host projects with lockfiles, `expected.json`). Nothing executed; no fixture code runs outside the sandbox.
-- `fixtures/fixtures_test.go` checks layout, v1 inert, v2 differs, only `*.invalid` / `203.0.113.0/24` hosts, no credential-looking strings. `gofmt`, `go vet`, `go test` pass.
-- 8 approved repos cloned to `~/bdiff-samples`.
-
-Blocked: the 20 benign bumps. The 8 repos yield at most 11 bot npm bumps (4 projects), several of them lint plugins, and 5 repos commit no lockfile. Inventory in docs/measurements.md. Asked the user how to proceed; the day's "20 bumps" check is not met.
+- The 8 first-approved repos gave at most 11 bot npm bumps. User approved 5 more repos (sinon, fast-json-stringify, express, mime-db, morgan), the `test-node` command for sinon, and generated lockfiles with `--before`. All recorded in decisions.md.
+- 20 benign bumps selected from 7 projects by a written rule, before any trace: `benign/bumps.json`, table in docs/measurements.md. Each entry was checked against the cloned git history.
+- Tests: `fixtures/fixtures_test.go` (layout, v1 inert, only `*.invalid` / `203.0.113.0/24`, no credential-looking strings) and `benign/benign_test.go` (20 unique bumps, 5 to 10 projects). `gofmt`, `go vet`, `go test` pass.
+- Not checked yet: that any sample project runs offline, that `bwrap --unshare-net` leaves loopback usable, and that generated lockfiles resolve. Day 2 and 3 cover these.
