@@ -16,3 +16,10 @@
 - 20 benign bumps selected from 7 projects by a written rule, before any trace: `benign/bumps.json`, table in docs/measurements.md. Each entry was checked against the cloned git history.
 - Tests: `fixtures/fixtures_test.go` (layout, v1 inert, only `*.invalid` / `203.0.113.0/24`, no credential-looking strings) and `benign/benign_test.go` (20 unique bumps, 5 to 10 projects). `gofmt`, `go vet`, `go test` pass.
 - Not checked yet: that any sample project runs offline, that `bwrap --unshare-net` leaves loopback usable, and that generated lockfiles resolve. Day 2 and 3 cover these.
+## Day 2 (2026-12-21)
+
+- Runner built: `internal/sandbox` (bwrap args, canary HOME), `internal/runner` (copy, prefetch with scripts off, strace + bwrap run, `meta.json`), and `behaviordiff run --project --subdir --out --tool-root`.
+- Check met: one traced run per fixture completed (5 new-lockfile runs + 1 old baseline, all exit 0, 250 to 263 KB traces, 1.3 to 1.8 s each). Output is under `runs/` (gitignored).
+- Tests: unit tests for the sandbox mount allow-list, env ordering, canary generation and file copy; gated integration test `BDIFF_TOOL_ROOT=$HOME/.local/bdiff-node go test ./internal/runner` runs real traced runs of fx-exec old and new (passes, 3.3 s). `gofmt`, `go vet`, `go test` pass.
+- Findings that shape Day 3 (details in decisions.md): loopback is up in the sandbox; DNS names are in wire format inside sendto/sendmmsg; failed non-loopback connects are recorded.
+- Not done: any npm 12 run (only npm 11 so far), real sample projects (only fixtures were run), TCP-listener tests.
