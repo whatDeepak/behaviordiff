@@ -158,3 +158,15 @@ func TestDay2Traces(t *testing.T) {
 		}
 	}
 }
+
+func TestSetupPhaseIsNotCounted(t *testing.T) {
+	fs := extract(t, `1 execve("/usr/bin/bwrap", ["/usr/bin/bwrap", "--unshare-net"], 0x1 /* 3 vars */) = 0
+1 openat(AT_FDCWD, "/newroot/dev/null", O_WRONLY|O_CREAT, 0666) = 4
+1 openat(AT_FDCWD, "/uid_map", O_WRONLY, 0) = 5
+2 execve("/usr/bin/npm", ["npm", "test"], 0x1 /* 8 vars */) = 0
+2 openat(AT_FDCWD, "/var/evil", O_WRONLY|O_CREAT, 0666) = 6
+`)
+	if len(fs) != 2 || !has(fs, ProcessExec, "npm test") || !has(fs, FileWriteOutside, "/var/evil") {
+		t.Fatalf("%v", fs)
+	}
+}

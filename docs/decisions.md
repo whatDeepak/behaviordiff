@@ -64,3 +64,24 @@ ode package, whose preinstall script only runs `npm install node-linux-x64` and 
 - **Canary tokens are random per run.** They appear in files, not in `execve` env (strace abbreviates it), so they should not add noise; to be confirmed on Day 3.
 - **Toolchain note.** `npm i npm@11` into `~/.local/bdiff-node` removed the `node-linux-x64` and `node-bin-setup` directories but `node_modules/.bin/node` still works (hard link). If it breaks, reinstall `node@24` then `npm@11` there.
 - Day 2 sanity greps on the traces (not a detection result, that is Day 5): the `id` exec, the credential open, the autostart write, the `203.0.113.7` connect and the DNS query all appear in the raw traces; the v1 baseline has no `id` exec.
+
+## 2026-12-21 Day 3: normalization rules v0 (each with the example that justified it)
+
+The extractor works on a strace trace. Facts are sets, so order, PIDs, thread ids and repeat counts never matter (PIDs are not carried into facts at all; DNS A and AAAA queries collapse into one `dns_query`).
+
+1. **Setup phase is not counted.** Facts only count from the first successful `execve` that is not `/usr/bin/bwrap`. Example: every run had 23 `file_write_outside_workspace` facts such as `/newroot/dev/null`, `/uid_map`, `/usr/bin`: bubblewrap's own mounts (seen on the b11 and b01 listing). Added after hand-checking the fact list, not a delta.
+2. **bwrap's own exec is ignored.** Its argv holds `--setenv NPM_TOKEN CANARY-<random>`, which would differ every run. Example: Day 2 trace line 1.
+3. **Canary tokens** `CANARY-<24 hex>` become `CANARY-<tok>` in any argument or path.
+4. **Temp names.** `/tmp/<random>` becomes `/tmp/<tmp>` in arguments; hex runs of 12+ become `<hex>`; numbers of 4+ digits become `<n>`; ISO timestamps become `<ts>`. Justified by unit tests, **not yet by a real delta** (no real run needed them).
+5. **Ephemeral ports.** Loopback connects to ports >= 32768 become `127.0.0.1:eph`. Example: express and morgan tests start servers on random loopback ports (b11, b14 each report `127.0.0.1:eph`).
+6. **Resolver traffic is not a `net_connect`.** `connect(127.0.0.1:53)` is dropped; the lookup is reported as `dns_query`. Example: fx-connect's Day 2 trace sends the query for `canary.invalid` to 127.0.0.1:53. **This rule and rule 8 were written after reading the fixture traces**, so Day 5 detection is not blind to the normalizer.
+7. **DNS names** are decoded from wire format in `sendto`/`sendmmsg` payloads (`\6canary\7invalid\0` becomes `canary.invalid`). Strict validation: one question, plain labels.
+8. **Directory creation is not a fact.** `mkdir`/`rmdir` are ignored; the file written inside is the behavior. Example: fx-write does `mkdir ~/.config/autostart` then writes `fx-write.desktop`; expected is only the file.
+9. **Path rules for writes.** Under the fake HOME: autostart, systemd user units and shell rc files are `persistence_write`; `~/.npm/**` (cache and timestamped log names like `2026-12-21T10_11_12_345Z-debug-0.log`) is ignored; anything else is `file_write_outside_workspace`. Under `/work`, `/tmp`, `/dev`, `/proc`, `/sys`: ignored (**limitation:** a package writing to `/tmp` is invisible). Anywhere else: `file_write_outside_workspace`. Failed attempts count (EROFS on a write to `/var/lib/evil` is still a fact).
+10. **Sensitive reads** are opens (even failed) of credential paths under the fake HOME (`.aws`, `.ssh`, `.npmrc`, `.netrc`, `.git-credentials`, `.docker/config.json`, `.config/gh`, ...). npm itself opens `~/.npmrc` in every run, so it is in every baseline and subtracted by the flag rule.
+11. **Exec facts** are `basename(path)` plus normalized argv[1:]; failed execs are ignored (PATH probing would be noise).
+12. **Relative paths** are resolved with a per-process working directory (`chdir`, inherited through clone). Relative paths relative to a non-cwd directory fd are skipped.
+
+Not done from the HANDOFF list: `node_modules` path hashes (no case seen); timestamps (strace runs without `-t`).
+
+Toolchain: runs now go to `~/bdiff-runs` (outside the repo) because `go test ./...` walked into `node_modules` Go files inside the repo. npm cache is shared per project in `~/bdiff-work/cache-<id>`. Benign project trees are prepared by `scripts/prepare-bump.sh` (git archive; generated lockfiles use a clean HOME so no user npm credentials reach the registry).

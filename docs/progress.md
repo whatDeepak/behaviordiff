@@ -23,3 +23,12 @@
 - Tests: unit tests for the sandbox mount allow-list, env ordering, canary generation and file copy; gated integration test `BDIFF_TOOL_ROOT=$HOME/.local/bdiff-node go test ./internal/runner` runs real traced runs of fx-exec old and new (passes, 3.3 s). `gofmt`, `go vet`, `go test` pass.
 - Findings that shape Day 3 (details in decisions.md): loopback is up in the sandbox; DNS names are in wire format inside sendto/sendmmsg; failed non-loopback connects are recorded.
 - Not done: any npm 12 run (only npm 11 so far), real sample projects (only fixtures were run), TCP-listener tests.
+
+## Day 3 (2026-12-21)
+
+- Normalizer v0 (`internal/facts`): strace parser that joins unfinished/resumed calls, 6 fact types, DNS wire-format decoding, path/port/temp rules. Rules and examples in decisions.md. `behaviordiff facts` and `behaviordiff noise` commands.
+- Prepared 5 benign projects (old side of b01, b06, b11, b14, b15) with `scripts/prepare-bump.sh`; 4 needed generated lockfiles (`--before`), sinon used its own.
+- Check met: noise measurement recorded. **20/20 pairs clean** (threshold >= 19). All 5 projects ran their tests offline in the sandbox. Details and caveats in measurements.md.
+- Caveats worth reading: sinon failed 2 of 5 runs (a 2000 ms mocha timeout, likely strace overhead); one extra rule (setup phase) was added after hand-checking the fact list, and the pairs were recomputed on the same traces with the same result; rules 6 and 8 were shaped by the fixture traces.
+- Answered a Day 2 open question: tests that start loopback servers (express, morgan) run fine in the sandbox.
+- Not done: npm 12 runs; the other two projects (cookie, content-type); paired old/new runs (Day 4).

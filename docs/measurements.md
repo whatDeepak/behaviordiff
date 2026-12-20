@@ -81,3 +81,27 @@ Selection rule, applied by hand to the Dependabot npm commits in the 9 cloned pr
 | b20 | content-type | 5d8c14e | brace-expansion | | dev | committed |
 
 Known weaknesses of this set, stated up front: 7 projects (not 9, since accepts/cookie-parser/mime-db/etc. gave no usable bump); 5 bumps are Dependabot groups, which change several packages at once; 12 of 20 use generated lockfiles; the "prod"/"dev" label is Dependabot's title prefix, not verified against the resolved tree. Sample projects that cannot run offline are counted in Coverage and their bumps are reported "not runnable", not replaced.
+
+## Noise floor, Day 3 (2026-12-21)
+
+Method (HANDOFF section 8): 5 benign projects, each run 5 times on the same old lockfile in the sandbox (prefetch with scripts off, offline tests, strace, fake HOME). Run 1 compared with runs 2 to 5 = 4 pairs per project, 20 pairs. A pair is clean if the symmetric difference of the two fact sets is empty. Normalizer v0 was committed (`5f765c7`) before these runs. Projects: the old side of the first bump per project in the benign list: b01 sinon, b06 fast-json-stringify, b11 express, b14 morgan, b15 mime-types. Test commands: `npm run test-node` for sinon, `npm test` for the rest.
+
+| Project | Tests offline | Run exits (r1 to r5) | Facts (r1) | Clean pairs |
+| --- | --- | --- | --- | --- |
+| b01 sinon | yes, 1560 mocha tests | 1, 0, 0, 1, 0 | 13 | 4/4 |
+| b06 fast-json-stringify | yes, 472 node tests | 0, 0, 0, 0, 0 | 72 | 4/4 |
+| b11 express | yes, 1261 mocha tests, including servers on loopback | 0 x5 | 7 | 4/4 |
+| b14 morgan | yes, 82 tests | 0 x5 | 7 | 4/4 |
+| b15 mime-types | yes, 47 tests | 0 x5 | 6 | 4/4 |
+| **Total** | 5/5 ran offline | | | **20/20 clean pairs** |
+
+Result against the frozen threshold (>= 19 of 20): **met, 20/20.**
+
+Caveats, stated up front:
+- **sinon is flaky under tracing.** Runs 1 and 4 exited 1: the test "warns of potential leak when many fakes are created" hit mocha's 2000 ms timeout, which I attribute to strace slowing the process (not proven; the same test passed in the other three runs and in the trial run). The tool would call these runs inconclusive. Their facts are identical to the passing runs, so the pairs are clean either way, but run 1 (the base) is one of the failing runs. Counting only passing runs gives 2 pairs, also clean.
+- **The figure is for the "setup-phase" extraction.** The pair results were computed first with extraction as committed, then again after adding the setup-phase rule (below) on the same traces. Both give 20/20. The fact counts above are after the rule.
+- **Quiet by construction in two ways:** writes under `/tmp`, `/dev`, `/proc`, `/sys`, `/work` and `~/.npm` are ignored, and facts are sets (counts and order never matter). The noise floor says nothing about behavior the rules hide.
+- These are the same lockfile and the same machine; no clock, load or network variation was introduced.
+- Hand check: I listed every fact of b11 and b01 r1. Besides the process tree of npm/mocha/node and the `~/.npmrc` read by npm itself, the only other facts were the sandbox launcher's own mount writes (23 `/newroot/...` paths), which led to the setup-phase rule.
+
+Coverage so far: 5 of 5 sampled projects ran their tests fully offline in the sandbox (0 failed to start). The Coverage criterion (>= 50% of sampled projects) is measured on Day 6 over all projects; the 2 not yet run are cookie and content-type.

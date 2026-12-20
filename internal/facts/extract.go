@@ -53,7 +53,23 @@ var persistenceAbs = []string{"/etc/cron", "/var/spool/cron", "/etc/profile.d/",
 // Extract turns events into a sorted, de-duplicated fact set.
 func Extract(events []Event, o Options) []Fact {
 	set := map[Fact]bool{}
-	add := func(t, v string) { set[Fact{t, v}] = true }
+	// Setup-phase rule: bubblewrap mounts the sandbox (writes under /newroot, /usr, uid_map) before it
+	// execs the test command. Those writes are the launcher's, not the package's, so facts only count
+	// from the first successful exec that is not bwrap. Traces without any bwrap exec count from the start.
+	armed := true
+	for _, e := range events {
+		if (e.Call == "execve" || e.Call == "execveat") && e.Ret == "0" {
+			if q := quoted(e.Args); len(q) > 0 && q[0] == "/usr/bin/bwrap" {
+				armed = false
+			}
+			break
+		}
+	}
+	add := func(t, v string) {
+		if armed {
+			set[Fact{t, v}] = true
+		}
+	}
 	cwd := map[int]string{}
 	home := strings.TrimSuffix(o.Home, "/")
 
@@ -161,6 +177,7 @@ func Extract(events []Event, o Options) []Fact {
 			if len(q) == 0 || q[0] == "/usr/bin/bwrap" { // the launcher's own argv holds random canaries
 				continue
 			}
+			armed = true
 			v := path.Base(q[0])
 			if len(q) > 2 { // q[0] is the path, q[1] is argv0
 				for _, a := range q[2:] {
