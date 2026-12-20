@@ -3,25 +3,94 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"time"
 
+	"behaviordiff/internal/facts"
 	"behaviordiff/internal/runner"
+	"behaviordiff/internal/sandbox"
 )
 
 const version = "0.0.0-spike"
 
+const usage = `usage:
+  behaviordiff version
+  behaviordiff run --project DIR [--subdir D] --out DIR --tool-root DIR [--npm-cache DIR] [-- test command]
+  behaviordiff facts RUN_DIR            print the normalized facts of one run
+  behaviordiff noise RUN_DIR...         compare the first run against each other run`
+
+func loadFacts(runDir string) ([]facts.Fact, error) {
+	f, err := os.Open(filepath.Join(runDir, "trace.txt"))
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	ev, err := facts.ParseTrace(f)
+	if err != nil {
+		return nil, err
+	}
+	return facts.Extract(ev, facts.Options{Home: sandbox.HomeDir, Work: sandbox.WorkDir}), nil
+}
+
 func run(args []string, out, errw io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(errw, "usage: behaviordiff version | run --project DIR [--subdir D] --out DIR --tool-root DIR")
+		fmt.Fprintln(errw, usage)
 		return 2
 	}
 	switch args[0] {
 	case "version":
 		fmt.Fprintln(out, version)
+		return 0
+	case "facts":
+		if len(args) != 2 {
+			fmt.Fprintln(errw, usage)
+			return 2
+		}
+		fs, err := loadFacts(args[1])
+		if err != nil {
+			fmt.Fprintln(errw, "facts:", err)
+			return 1
+		}
+		b, _ := json.MarshalIndent(fs, "", "  ")
+		fmt.Fprintln(out, string(b))
+		return 0
+	case "noise":
+		if len(args) < 3 {
+			fmt.Fprintln(errw, usage)
+			return 2
+		}
+		base, err := loadFacts(args[1])
+		if err != nil {
+			fmt.Fprintln(errw, "noise:", err)
+			return 1
+		}
+		clean := 0
+		for _, d := range args[2:] {
+			other, err := loadFacts(d)
+			if err != nil {
+				fmt.Fprintln(errw, "noise:", err)
+				return 1
+			}
+			onlyBase, onlyOther := facts.Diff(base, other)
+			if len(onlyBase)+len(onlyOther) == 0 {
+				clean++
+				fmt.Fprintf(out, "CLEAN   %s vs %s (%d facts)\n", args[1], d, len(base))
+				continue
+			}
+			fmt.Fprintf(out, "DELTA   %s vs %s\n", args[1], d)
+			for _, f := range onlyBase {
+				fmt.Fprintf(out, "   only in %s: %s\n", args[1], f)
+			}
+			for _, f := range onlyOther {
+				fmt.Fprintf(out, "   only in %s: %s\n", d, f)
+			}
+		}
+		fmt.Fprintf(out, "clean pairs: %d/%d\n", clean, len(args)-2)
 		return 0
 	case "run":
 		fs := flag.NewFlagSet("run", flag.ContinueOnError)
@@ -30,6 +99,7 @@ func run(args []string, out, errw io.Writer) int {
 		subdir := fs.String("subdir", "", "directory below the project that holds package.json")
 		outDir := fs.String("out", "", "output directory for the trace and metadata")
 		tool := fs.String("tool-root", "", "directory holding node_modules/.bin/{node,npm}")
+		cache := fs.String("npm-cache", "", "npm cache directory for the prefetch (default: inside --out)")
 		timeout := fs.Duration("timeout", 5*time.Minute, "limit for the sandboxed test run")
 		if err := fs.Parse(args[1:]); err != nil {
 			return 2
@@ -39,7 +109,7 @@ func run(args []string, out, errw io.Writer) int {
 			return 2
 		}
 		m, err := runner.Run(context.Background(), runner.Options{
-			ProjectRoot: *project, Subdir: *subdir, OutDir: *outDir, ToolRoot: *tool,
+			ProjectRoot: *project, Subdir: *subdir, OutDir: *outDir, ToolRoot: *tool, NpmCache: *cache,
 			TestCmd: fs.Args(), Timeout: *timeout,
 		})
 		if err != nil {

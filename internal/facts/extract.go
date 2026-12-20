@@ -1,0 +1,282 @@
+package facts
+
+import (
+	"path"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+// Fact types (HANDOFF section 6).
+const (
+	ProcessExec       = "process_exec"
+	NetConnect        = "net_connect"
+	DNSQuery          = "dns_query"
+	FileReadSensitive = "file_read_sensitive"
+	FileWriteOutside  = "file_write_outside_workspace"
+	PersistenceWrite  = "persistence_write"
+)
+
+// Fact is one normalized behavior.
+type Fact struct {
+	Type  string `json:"type"`
+	Value string `json:"value"`
+}
+
+func (f Fact) String() string { return f.Type + " " + f.Value }
+
+// Options tells the extractor where the sandbox put things.
+type Options struct {
+	Home string // fake HOME as seen inside the sandbox
+	Work string // workspace as seen inside the sandbox
+}
+
+var (
+	inetRe  = regexp.MustCompile(`sa_family=AF_INET, sin_port=htons\((\d+)\), sin_addr=inet_addr\("([^"]+)"\)`)
+	inet6Re = regexp.MustCompile(`sa_family=AF_INET6, sin6_port=htons\((\d+)\).*?inet_pton\(AF_INET6, "([^"]+)"`)
+	flagRe  = regexp.MustCompile(`O_[A-Z_]+`)
+)
+
+var sensitivePrefixes = []string{
+	".aws/", ".ssh/", ".gnupg/", ".kube/", ".azure/", ".config/gcloud/", ".config/gh/", ".docker/config.json",
+	".npmrc", ".yarnrc", ".netrc", ".git-credentials", ".pgpass",
+}
+
+var persistencePrefixes = []string{
+	".config/autostart/", ".config/systemd/user/", ".local/share/systemd/",
+	".bashrc", ".bash_profile", ".bash_login", ".profile", ".zshrc", ".zprofile",
+}
+
+var persistenceAbs = []string{"/etc/cron", "/var/spool/cron", "/etc/profile.d/", "/etc/rc.local", "/etc/systemd/"}
+
+// Extract turns events into a sorted, de-duplicated fact set.
+func Extract(events []Event, o Options) []Fact {
+	set := map[Fact]bool{}
+	add := func(t, v string) { set[Fact{t, v}] = true }
+	cwd := map[int]string{}
+	home := strings.TrimSuffix(o.Home, "/")
+
+	rel := func(p string) string { // path as it should appear in a fact
+		if home != "" && (p == home || strings.HasPrefix(p, home+"/")) {
+			p = "$HOME" + strings.TrimPrefix(p, home)
+		}
+		return Norm(p)
+	}
+	resolve := func(pid int, p string) (string, bool) {
+		if strings.HasPrefix(p, "/") {
+			return path.Clean(p), true
+		}
+		if c := cwd[pid]; c != "" && p != "" {
+			return path.Join(c, p), true
+		}
+		return "", false
+	}
+	inHome := func(p string) (string, bool) {
+		if home != "" && strings.HasPrefix(p, home+"/") {
+			return strings.TrimPrefix(p, home+"/"), true
+		}
+		return "", false
+	}
+	write := func(p string) {
+		if r, ok := inHome(p); ok {
+			for _, pre := range persistencePrefixes {
+				if r == strings.TrimSuffix(pre, "/") || strings.HasPrefix(r, pre) {
+					add(PersistenceWrite, rel(p))
+					return
+				}
+			}
+			if r == ".npm" || strings.HasPrefix(r, ".npm/") { // npm cache and logs: path rule
+				return
+			}
+			add(FileWriteOutside, rel(p))
+			return
+		}
+		for _, pre := range persistenceAbs {
+			if strings.HasPrefix(p, pre) {
+				add(PersistenceWrite, Norm(p))
+				return
+			}
+		}
+		for _, pre := range []string{o.Work, "/tmp", "/dev", "/proc", "/sys"} {
+			if pre != "" && (p == pre || strings.HasPrefix(p, pre+"/")) {
+				return
+			}
+		}
+		add(FileWriteOutside, Norm(p))
+	}
+	read := func(p string) {
+		if r, ok := inHome(p); ok {
+			for _, pre := range sensitivePrefixes {
+				if r == strings.TrimSuffix(pre, "/") || strings.HasPrefix(r, pre) {
+					add(FileReadSensitive, rel(p))
+					return
+				}
+			}
+		}
+		if p == "/etc/shadow" {
+			add(FileReadSensitive, p)
+		}
+	}
+	addr := func(args string) (string, bool) {
+		var ip, port string
+		if m := inetRe.FindStringSubmatch(args); m != nil {
+			port, ip = m[1], m[2]
+		} else if m := inet6Re.FindStringSubmatch(args); m != nil {
+			port, ip = m[1], "["+m[2]+"]"
+		} else {
+			return "", false
+		}
+		n, _ := strconv.Atoi(port)
+		loop := strings.HasPrefix(ip, "127.") || ip == "[::1]"
+		if loop && n == 53 { // resolver traffic is reported as dns_query instead
+			return "", false
+		}
+		if loop && n >= 32768 { // ephemeral port rule
+			port = "eph"
+		}
+		return ip + ":" + port, true
+	}
+
+	for _, e := range events {
+		switch e.Call {
+		case "clone", "clone3", "fork", "vfork":
+			if n, err := strconv.Atoi(e.Ret); err == nil && n > 0 {
+				cwd[n] = cwd[e.PID]
+			}
+		case "chdir":
+			if q := quoted(e.Args); len(q) > 0 && e.Errno == "" {
+				if p, ok := resolve(e.PID, q[0]); ok {
+					cwd[e.PID] = p
+				}
+			}
+		case "execve", "execveat":
+			if e.Ret != "0" {
+				continue
+			}
+			q := quoted(e.Args)
+			if e.Call == "execveat" && len(q) > 0 {
+				q = q[1:]
+			}
+			if len(q) == 0 || q[0] == "/usr/bin/bwrap" { // the launcher's own argv holds random canaries
+				continue
+			}
+			v := path.Base(q[0])
+			if len(q) > 2 { // q[0] is the path, q[1] is argv0
+				for _, a := range q[2:] {
+					v += " " + Norm(a)
+				}
+			}
+			add(ProcessExec, v)
+		case "connect":
+			if a, ok := addr(e.Args); ok {
+				add(NetConnect, a)
+			}
+		case "sendto", "sendmsg", "sendmmsg", "send":
+			if a, ok := addr(e.Args); ok {
+				add(NetConnect, a)
+			}
+			for _, s := range quoted(e.Args) {
+				if q, ok := dnsQName(s); ok {
+					add(DNSQuery, q)
+				}
+			}
+		case "open", "openat", "openat2", "creat":
+			q := quoted(e.Args)
+			if len(q) == 0 {
+				continue
+			}
+			p, ok := resolve(e.PID, q[0])
+			if !ok {
+				continue
+			}
+			flags := strings.Join(flagRe.FindAllString(e.Args, -1), "|")
+			if e.Call == "creat" || strings.Contains(flags, "O_WRONLY") || strings.Contains(flags, "O_RDWR") ||
+				strings.Contains(flags, "O_CREAT") || strings.Contains(flags, "O_TRUNC") || strings.Contains(flags, "O_APPEND") {
+				write(p)
+			} else {
+				read(p)
+			}
+		case "rename", "renameat", "renameat2", "link", "linkat", "symlink", "symlinkat":
+			for _, s := range quoted(e.Args) {
+				if p, ok := resolve(e.PID, s); ok {
+					write(p)
+				}
+			}
+		case "unlink", "unlinkat", "truncate":
+			if q := quoted(e.Args); len(q) > 0 {
+				if p, ok := resolve(e.PID, q[0]); ok {
+					write(p)
+				}
+			}
+		}
+	}
+	out := make([]Fact, 0, len(set))
+	for f := range set {
+		out = append(out, f)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Type != out[j].Type {
+			return out[i].Type < out[j].Type
+		}
+		return out[i].Value < out[j].Value
+	})
+	return out
+}
+
+// dnsQName decodes a DNS query packet (header, one question) and returns the lower-cased name.
+func dnsQName(s string) (string, bool) {
+	b := []byte(s)
+	if len(b) < 17 || b[2]&0x80 != 0 || b[4] != 0 || b[5] != 1 || b[6] != 0 || b[7] != 0 {
+		return "", false
+	}
+	var labels []string
+	i := 12
+	for {
+		if i >= len(b) {
+			return "", false
+		}
+		n := int(b[i])
+		if n == 0 {
+			i++
+			break
+		}
+		if n > 63 || i+1+n > len(b) {
+			return "", false
+		}
+		l := b[i+1 : i+1+n]
+		for _, c := range l {
+			if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+				return "", false
+			}
+		}
+		labels = append(labels, strings.ToLower(string(l)))
+		i += 1 + n
+	}
+	if len(labels) == 0 || i+4 > len(b) {
+		return "", false
+	}
+	return strings.Join(labels, "."), true
+}
+
+// Diff returns the facts only in a and the facts only in b. Both inputs must be sorted sets.
+func Diff(a, b []Fact) (onlyA, onlyB []Fact) {
+	inA, inB := map[Fact]bool{}, map[Fact]bool{}
+	for _, f := range a {
+		inA[f] = true
+	}
+	for _, f := range b {
+		inB[f] = true
+	}
+	for _, f := range a {
+		if !inB[f] {
+			onlyA = append(onlyA, f)
+		}
+	}
+	for _, f := range b {
+		if !inA[f] {
+			onlyB = append(onlyB, f)
+		}
+	}
+	return
+}

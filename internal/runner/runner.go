@@ -24,6 +24,7 @@ type Options struct {
 	Subdir      string        // directory below ProjectRoot that holds package.json and the lockfile
 	OutDir      string        // receives ws/, home/, trace.txt, stdout.txt, stderr.txt, meta.json
 	ToolRoot    string        // holds node_modules/.bin/{node,npm}; mounted read-only in the sandbox
+	NpmCache    string        // npm cache for the prefetch; default OutDir/npm-cache. Share it to avoid re-downloads
 	TestCmd     []string      // default: npm test
 	Timeout     time.Duration // for the sandboxed test run, default 5 minutes
 }
@@ -80,7 +81,11 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 	m.CanaryPaths = can.SensitivePaths()
 
 	// Phase 1: prefetch. Network on, scripts off, and a clean environment so no host variable leaks.
-	pre := exec.CommandContext(ctx, filepath.Join(toolBin, "npm"), "ci", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", filepath.Join(out, "npm-cache"))
+	cache := o.NpmCache
+	if cache == "" {
+		cache = filepath.Join(out, "npm-cache")
+	}
+	pre := exec.CommandContext(ctx, filepath.Join(toolBin, "npm"), "ci", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", cache)
 	pre.Dir = filepath.Join(ws, o.Subdir)
 	pre.Env = []string{"PATH=" + toolBin + ":" + basePath, "HOME=" + filepath.Join(out, "prefetch-home")}
 	if b, err := pre.CombinedOutput(); err != nil {
