@@ -20,6 +20,17 @@ Result: **borderline, not cleanly clear.** No single tool was confirmed to do al
 
 Differences that would remain if the user proceeds: offline-by-construction two-phase run (prefetch with scripts off, tests with no network), fake HOME with canary credentials, strace (no root/eBPF, works in WSL2), noise floor from old-lockfile reruns and the set-subtraction flag rule.
 
+
+### Limier follow-up (2026-12-21, docs site + repo front page and tags read; limier-action and LICENSE URLs returned 404, so unverified)
+
+- Fixture is "a small sample application" with the dependency under test in its package.json; it is not the project's own repo, lockfile or test suite. A scenario step *can* run `npm test`, but only on that sample app.
+- The candidate is installed fresh from the public registry; the PR's lockfile graph is not executed. The lockfile diff is only used to classify the change. Transitive-only changes are not reviewed and give `needs_review`.
+- Install runs `npm install ... --foreground-scripts` (scripts on). Docs imply network is on in the default mode and say Limier "installs and runs untrusted package code". There is no documented prefetch-then-offline split.
+- Noise: `repeats` defaults to 2, no stated comparison rule or thresholds; verdicts come from hand-written rules (hard_block, review, suppress). Network findings compare by step, protocol and port, not host.
+- Telemetry needs Linux, cgroup v2, eBPF and bpftrace; WSL2 is not mentioned. License unconfirmed. v0.5.0 dated 2026-12-19, 3 stars, 42 commits, mostly released within two weeks of Dec 2026. Moving fast.
+
+**Revised stop-rule result: not tripped.** Limier does not run the project's own tests under its own old and new lockfile, and it does not keep untrusted code offline. Closest neighbour, young and fast-moving; recheck it on Day 7 and before any public demo. shadow-upgrade remains unverified (JS-level, no sandbox stated).
+
 ## 2026-12-21 Day 0: environment
 
 - WSL2 Ubuntu-24.04, kernel 5.15.167.4-microsoft-standard-WSL2. Repo at `~/behaviordiff`.
