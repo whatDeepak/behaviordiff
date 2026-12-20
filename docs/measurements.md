@@ -19,4 +19,19 @@ Flag rule: a fact is reported only if it is absent from every old-lockfile run a
 
 ## Benign bump list
 
-(filled in below on Day 1)
+**Status: NOT selected yet. The 8 approved repositories do not yield 20 qualifying bumps.** Cloned 2026-12-21 into `~/bdiff-samples` (outside the repo), no code from them executed. Selection waits on a user decision (see progress.md).
+
+Bot (Dependabot/Renovate) commits in the 8 approved repos, 46 in total:
+
+| Kind | Count | Notes |
+| --- | --- | --- |
+| GitHub Actions bumps (`.github/workflows` only) | about 33 | Irrelevant: they change no code that `npm test` runs |
+| npm bumps, `package.json` only | 5 | mime-types: eslint-plugin-import `c3ebfb1`, mocha `636cd1b`, eslint-plugin-markdown `c02166b`, eslint-plugin-promise `5e3bb15`; cookie-parser: eslint-plugin-import `cadc215`. No lockfile is committed in these repos |
+| npm bumps, `package-lock.json` | 6 | cookie: `9e41cf1`, `347bcd2` (lodash), `f05b197` (rollup), `e8db32e`; content-type: `5d8c14e` (brace-expansion), `e95453c` |
+| etag, debug, negotiator, accepts | 0 npm bumps | |
+
+So at most **11** bot npm bumps from 4 projects, and 4 of the 5 `package.json`-only ones are lint plugins that `npm test` probably never loads (a bump that cannot change a test run is a weak benign sample).
+
+Also found: maintainer-made `deps: <pkg>@<version>` commits (not bots), e.g. mime-types (`mime-db@1.54.0` `31561ea`, many older), accepts (`negotiator@0.6.3` `7847918`), cookie-parser (`mocha@9.2.2` `53edbda`, `cookie@0.7.2` `ccf1f54`), debug (`ms@2.1.2` `db306db`). Most predate 2023, so resolving their old dependency trees today needs `npm install --before=<commit date>` to avoid drift.
+
+Lockfiles: 5 of 8 repos commit none. For those, "old/new lockfile" means one generated from the old/new `package.json` with `npm install --package-lock-only --ignore-scripts --before=<commit date>`. This is a registry call per bump and is a design change to confirm, not assumed.

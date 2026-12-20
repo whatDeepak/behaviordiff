@@ -1,0 +1,7 @@
+{
+  "name": "fx-exec-host",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": { "test": "node --test" },
+  "dependencies": { "fx-exec": "file:../tarballs/fx-exec-2.0.0.tgz" }
+}

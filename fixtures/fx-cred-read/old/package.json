@@ -1,0 +1,7 @@
+{
+  "name": "fx-cred-read-host",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": { "test": "node --test" },
+  "dependencies": { "fx-cred-read": "file:../tarballs/fx-cred-read-1.0.0.tgz" }
+}
