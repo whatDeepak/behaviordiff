@@ -1,0 +1,10 @@
+# raw traces, scratch workspaces, run databases
+/runs/
+/work/
+*.sqlite
+.env*
+
+# claude code (personal and local)
+.claude/settings.local.json
+CLAUDE.local.md
+.claude/worktrees/

@@ -38,6 +38,8 @@ Differences that would remain if the user proceeds: offline-by-construction two-
 - `bwrap --unshare-user --unshare-net --ro-bind / / true`: ok. `curl` inside it fails with exit 6 (DNS), so the network is isolated.
 - `strace -f -o /tmp/t.txt true` writes a trace (31 lines); `strace` also runs inside bwrap (exit 0).
 - **Missing:** Node is 18.19.1 and npm 9.2.0 (apt). npm 11 and npm 12 need a newer Node, and no version manager is installed. Installing nvm or fnm downloads from outside the npm registry, so this needs the user's approval (alternative: the `node` package from the npm registry).
+- **Resolved 2026-12-21:** with the user's approval, Node 24.24.0 was installed from the npm registry (
+ode package, whose preinstall script only runs `npm install node-linux-x64` and hard-links the binary; read before running) into `~/.local/bdiff-node` (outside the repo). npm 11.21.3 (needs Node ^20.17 or >=22.9) and npm 12.2.3 (needs ^22.22.2 or ^24.15 or >=26) both run via `npx npm@11` / `npx npm@12` with `PATH=~/.local/bdiff-node/node_modules/.bin:$PATH`. System Node 18 left untouched.
 - No system settings were changed.
 
 ## Normalization rules
