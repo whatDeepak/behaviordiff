@@ -1,0 +1,7 @@
+{
+  "fx-exec":        [{"type": "process_exec", "value": "id"}],
+  "fx-connect":     [{"type": "net_connect", "value": "203.0.113.7:443"}, {"type": "dns_query", "value": "canary.invalid"}],
+  "fx-cred-read":   [{"type": "file_read_sensitive", "value": "$HOME/.aws/credentials"}],
+  "fx-write":       [{"type": "persistence_write", "value": "$HOME/.config/autostart/fx-write.desktop"}],
+  "fx-conditional": [{"type": "process_exec", "value": "id"}]
+}

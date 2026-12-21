@@ -2,6 +2,67 @@
 
 ## Day 0 (2026-12-21)
 
-- Environment checked: bwrap, strace, strace-in-bwrap, network isolation all work. Go 1.22.2 ok. Node 18 / npm 9: npm 11 and 12 not yet available (needs approval, see decisions.md).
-- Market check done. Stop rule is borderline because of Limier and shadow-upgrade. Stopped before any code and asked the user.
-- Created CLAUDE.md and docs/. No Go skeleton or tests yet (waiting on the stop-rule decision).
+- Environment checked: bwrap, strace, strace-in-bwrap, network isolation all work. Go 1.22.2 ok.
+- Market check done. Stop rule looked borderline (Limier, shadow-upgrade); user asked to check Limier first. Limier follow-up read: not tripped (see decisions.md).
+- Node 24.24.0 installed from the npm registry (approved); npm 11.21.3 and 12.2.3 verified via npx.
+- Go skeleton: `go.mod`, `cmd/behaviordiff` (`version` command) with tests, `.gitignore`.
+- Correction: the Day 0 "gofmt clean" check was wrong (PowerShell expanded the command, so it printed nothing). The two Go files lacked a trailing newline; fixed on Day 1.
+
+## Day 1 (2026-12-21)
+
+- Pass/fail table written and committed (`efd95cf`) before any trace exists. Frozen.
+- 5 malicious fixtures built by `fixtures/build.sh` (v1 and v2 tarballs, old/new host projects with lockfiles, `expected.json`). Nothing executed; no fixture code runs outside the sandbox.
+- The 8 first-approved repos gave at most 11 bot npm bumps. User approved 5 more repos (sinon, fast-json-stringify, express, mime-db, morgan), the `test-node` command for sinon, and generated lockfiles with `--before`. All recorded in decisions.md.
+- 20 benign bumps selected from 7 projects by a written rule, before any trace: `benign/bumps.json`, table in docs/measurements.md. Each entry was checked against the cloned git history.
+- Tests: `fixtures/fixtures_test.go` (layout, v1 inert, only `*.invalid` / `203.0.113.0/24`, no credential-looking strings) and `benign/benign_test.go` (20 unique bumps, 5 to 10 projects). `gofmt`, `go vet`, `go test` pass.
+- Not checked yet: that any sample project runs offline, that `bwrap --unshare-net` leaves loopback usable, and that generated lockfiles resolve. Day 2 and 3 cover these.
+## Day 2 (2026-12-21)
+
+- Runner built: `internal/sandbox` (bwrap args, canary HOME), `internal/runner` (copy, prefetch with scripts off, strace + bwrap run, `meta.json`), and `behaviordiff run --project --subdir --out --tool-root`.
+- Check met: one traced run per fixture completed (5 new-lockfile runs + 1 old baseline, all exit 0, 250 to 263 KB traces, 1.3 to 1.8 s each). Output is under `runs/` (gitignored).
+- Tests: unit tests for the sandbox mount allow-list, env ordering, canary generation and file copy; gated integration test `BDIFF_TOOL_ROOT=$HOME/.local/bdiff-node go test ./internal/runner` runs real traced runs of fx-exec old and new (passes, 3.3 s). `gofmt`, `go vet`, `go test` pass.
+- Findings that shape Day 3 (details in decisions.md): loopback is up in the sandbox; DNS names are in wire format inside sendto/sendmmsg; failed non-loopback connects are recorded.
+- Not done: any npm 12 run (only npm 11 so far), real sample projects (only fixtures were run), TCP-listener tests.
+
+## Day 3 (2026-12-21)
+
+- Normalizer v0 (`internal/facts`): strace parser that joins unfinished/resumed calls, 6 fact types, DNS wire-format decoding, path/port/temp rules. Rules and examples in decisions.md. `behaviordiff facts` and `behaviordiff noise` commands.
+- Prepared 5 benign projects (old side of b01, b06, b11, b14, b15) with `scripts/prepare-bump.sh`; 4 needed generated lockfiles (`--before`), sinon used its own.
+- Check met: noise measurement recorded. **20/20 pairs clean** (threshold >= 19). All 5 projects ran their tests offline in the sandbox. Details and caveats in measurements.md.
+- Caveats worth reading: sinon failed 2 of 5 runs (a 2000 ms mocha timeout, likely strace overhead); one extra rule (setup phase) was added after hand-checking the fact list, and the pairs were recomputed on the same traces with the same result; rules 6 and 8 were shaped by the fixture traces.
+- Answered a Day 2 open question: tests that start loopback servers (express, morgan) run fine in the sandbox.
+- Not done: npm 12 runs; the other two projects (cookie, content-type); paired old/new runs (Day 4).
+
+## Day 4 (2026-12-21)
+
+- `behaviordiff delta` (flag rule, inconclusive on failing or timed-out runs) with unit tests.
+- Prepared the new side of b01, b06, b11, b14, b15 (4 generated lockfiles, one registry call each) and ran 5 sandboxed traced runs each (25 runs, all exit 0).
+- Check met: every delta classified. There were none: 0 added, 0 removed, 0 unstable on all five. Hand check confirmed the new versions were installed and, for four of five bumps, that the tests loaded the bumped package. b01 (js-yaml) is never loaded by the tests, and is inconclusive because of the old-side sinon flake. 0 false flags of 5.
+- Honest limit: this day could only show false flags. No bump here added behavior, so it says nothing about detection (Day 5).
+- Still open: truncated-trace detection; npm 12; cookie and content-type.
+
+## Day 5 (2026-12-21)
+
+- Ran the 5 malicious fixtures through the pipeline: 5 old + 5 new traced sandbox runs each (50 runs, all exit 0), then the flag rule. Code unchanged from Day 4 (`b45a193`).
+- Check met: detections recorded. **5/5 fixtures surface exactly the injected facts** (threshold >= 4/5). No extras, no misses, no inconclusive.
+- Caveat in measurements.md: not a blind test, because two normalizer rules were shaped by reading these fixtures' traces.
+- Not done: a negative control (host tests that never call the conditional function), npm 12, truncated-trace detection.
+
+## Day 6 and Day 7 (2026-12-22)
+
+- Day 6: ran the 15 remaining benign bumps (150 runs, scoring rules committed first in `d6b3b40`, no code change during the run). All 20 scored; table in measurements.md. 3 flagged (b05, b16, b17), 7 inconclusive, 1 not runnable offline (b10).
+- Hand-checked every flag: all three are the same helper process with a version string or flag order that changed with the bump (esbuild `--service=<version>`, vitest `--conditions` order). None is new behavior.
+- Day 7: scored against the frozen thresholds. Noise 20/20 pass, detection 5/5 pass, coverage 7/7 projects pass, false flags 3/20 (limit 2) not met. In the 3 to 5 band: one normalizer iteration is allowed, then one table re-run. Decision written in decisions.md. No README or demo (spike not passed).
+- Waiting on the user: whether to spend the iteration.
+
+## Day 7 continued: iteration and re-run (2026-12-22)
+
+- Normalizer v1 (`2495b69`): semver strings in exec argv become `<ver>`, repeated `--conditions` flags are sorted. Tests added.
+- Disk: C: was filling (7 GB free). Moved the WSL disk to D:\WSL (`wsl --manage --move`, nothing lost). The runner now deletes `ws/`, `home/`, `prefetch-home/` after a run (`8c77411`, `--keep-work` keeps them).
+- Re-run, all fresh (250 runs): noise 20/20, detection 5/5, false flags 0/20, coverage 7/7 projects. All four thresholds met; none changed.
+- Caveats are in measurements.md and decisions.md. Open: README and demo (only after the user agrees), Limier recheck (network read, ask first), the 45 GB of old `ws/` and `home/` copies under `~/bdiff-runs` (not deleted).
+
+## Day 7 finished: README and demo script (2026-12-22)
+
+- Rechecked Limier (guide page read) and shadow-upgrade (search excerpts only); stop rule still not tripped. Recorded in decisions.md.
+- Wrote README.md (status, what it does, spike result v0 vs v1, a long "what this does not show") and docs/demo-script.md (90 seconds, fixtures only). Nothing pushed or published.

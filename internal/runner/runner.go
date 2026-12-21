@@ -1,0 +1,200 @@
+// Package runner does one traced run: copy the project to a scratch workspace, prefetch its
+// dependencies with install scripts disabled (network on, no package code runs), then run the test
+// command inside bubblewrap with no network, a fake HOME and strace around the whole sandbox.
+package runner
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"time"
+
+	"behaviordiff/internal/sandbox"
+)
+
+// Options configures a run.
+type Options struct {
+	ProjectRoot string        // directory copied into the workspace (.git and node_modules are skipped)
+	Subdir      string        // directory below ProjectRoot that holds package.json and the lockfile
+	OutDir      string        // receives ws/, home/, trace.txt, stdout.txt, stderr.txt, meta.json
+	ToolRoot    string        // holds node_modules/.bin/{node,npm}; mounted read-only in the sandbox
+	NpmCache    string        // npm cache for the prefetch; default OutDir/npm-cache. Share it to avoid re-downloads
+	TestCmd     []string      // default: npm test
+	Timeout     time.Duration // for the sandboxed test run, default 5 minutes
+	KeepWork    bool          // keep ws/, home/ and prefetch-home/ after the run (default: delete them to save disk)
+}
+
+// cleanWork removes the per-run copies of the project and the fake homes. Errors are ignored: a
+// leftover directory costs disk only and must not change a run's result.
+func cleanWork(out string) {
+	for _, d := range []string{"ws", "home", "prefetch-home"} {
+		_ = os.RemoveAll(filepath.Join(out, d))
+	}
+}
+
+// Meta is written to meta.json next to the trace.
+type Meta struct {
+	Project     string    `json:"project"`
+	Subdir      string    `json:"subdir"`
+	TestCmd     []string  `json:"test_cmd"`
+	PrefetchOK  bool      `json:"prefetch_ok"`
+	ExitCode    int       `json:"exit_code"`
+	TimedOut    bool      `json:"timed_out"`
+	TraceBytes  int64     `json:"trace_bytes"`
+	Started     time.Time `json:"started"`
+	DurationMs  int64     `json:"duration_ms"`
+	CanaryPaths []string  `json:"canary_paths"`
+}
+
+const basePath = "/usr/local/bin:/usr/bin:/bin"
+
+// Run performs the run and returns its metadata. A failing test command is not an error: it is
+// recorded in Meta.ExitCode. An error means the prefetch or the sandbox itself could not run.
+func Run(ctx context.Context, o Options) (Meta, error) {
+	m := Meta{Project: o.ProjectRoot, Subdir: o.Subdir, Started: time.Now().UTC()}
+	if len(o.TestCmd) == 0 {
+		o.TestCmd = []string{"npm", "test"}
+	}
+	if o.Timeout == 0 {
+		o.Timeout = 5 * time.Minute
+	}
+	m.TestCmd = o.TestCmd
+	out, err := filepath.Abs(o.OutDir)
+	if err != nil {
+		return m, err
+	}
+	toolRoot, err := filepath.Abs(o.ToolRoot)
+	if err != nil {
+		return m, err
+	}
+	toolBin := filepath.Join(toolRoot, "node_modules", ".bin")
+	ws, home := filepath.Join(out, "ws"), filepath.Join(out, "home")
+	if !o.KeepWork {
+		defer cleanWork(out) // the trace, stdout, stderr, meta.json and prefetch.log are all that scoring needs
+	}
+	for _, d := range []string{ws, home, filepath.Join(out, "prefetch-home")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			return m, err
+		}
+	}
+	if err := copyTree(o.ProjectRoot, ws); err != nil {
+		return m, fmt.Errorf("copy project: %w", err)
+	}
+	can, err := sandbox.SeedHome(home, nil)
+	if err != nil {
+		return m, err
+	}
+	m.CanaryPaths = can.SensitivePaths()
+
+	// Phase 1: prefetch. Network on, scripts off, and a clean environment so no host variable leaks.
+	cache := o.NpmCache
+	if cache == "" {
+		cache = filepath.Join(out, "npm-cache")
+	}
+	pre := exec.CommandContext(ctx, filepath.Join(toolBin, "npm"), "ci", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", cache)
+	pre.Dir = filepath.Join(ws, o.Subdir)
+	pre.Env = []string{"PATH=" + toolBin + ":" + basePath, "HOME=" + filepath.Join(out, "prefetch-home")}
+	if b, err := pre.CombinedOutput(); err != nil {
+		_ = os.WriteFile(filepath.Join(out, "prefetch.log"), b, 0o644)
+		return m, fmt.Errorf("prefetch failed (see %s): %w", filepath.Join(out, "prefetch.log"), err)
+	}
+	m.PrefetchOK = true
+
+	// Phase 2: sandboxed, traced test run.
+	env := map[string]string{
+		"HOME": sandbox.HomeDir, "PATH": toolBin + ":" + basePath, "CI": "1", "LANG": "C.UTF-8",
+		"npm_config_update_notifier": "false", "npm_config_audit": "false", "npm_config_fund": "false",
+	}
+	for k, v := range can.Env {
+		env[k] = v
+	}
+	cfg := sandbox.Config{Workspace: ws, Home: home, ToolDirs: []string{toolRoot}, Subdir: o.Subdir, Env: env, Command: o.TestCmd}
+	bwrap, err := exec.LookPath("bwrap")
+	if err != nil {
+		return m, err
+	}
+	strace, err := exec.LookPath("strace")
+	if err != nil {
+		return m, err
+	}
+	trace := filepath.Join(out, "trace.txt")
+	tctx, cancel := context.WithTimeout(ctx, o.Timeout)
+	defer cancel()
+	cmd := exec.CommandContext(tctx, strace, sandbox.StraceArgs(trace, bwrap, cfg)...)
+	stdout, err := os.Create(filepath.Join(out, "stdout.txt"))
+	if err != nil {
+		return m, err
+	}
+	defer stdout.Close()
+	stderr, err := os.Create(filepath.Join(out, "stderr.txt"))
+	if err != nil {
+		return m, err
+	}
+	defer stderr.Close()
+	cmd.Stdout, cmd.Stderr = stdout, stderr
+	cmd.Env = []string{"PATH=" + basePath}
+	runErr := cmd.Run()
+	m.DurationMs = time.Since(m.Started).Milliseconds()
+	m.TimedOut = errors.Is(tctx.Err(), context.DeadlineExceeded)
+	var ee *exec.ExitError
+	switch {
+	case runErr == nil:
+	case errors.As(runErr, &ee):
+		m.ExitCode = ee.ExitCode()
+	default:
+		return m, runErr
+	}
+	if st, err := os.Stat(trace); err == nil {
+		m.TraceBytes = st.Size()
+	}
+	if m.TraceBytes == 0 {
+		return m, errors.New("no trace was written: strace or bwrap did not start")
+	}
+	b, _ := json.MarshalIndent(m, "", "  ")
+	return m, os.WriteFile(filepath.Join(out, "meta.json"), append(b, '\n'), 0o644)
+}
+
+func copyTree(src, dst string) error {
+	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(src, p)
+		if d.IsDir() && (d.Name() == ".git" || d.Name() == "node_modules") {
+			return filepath.SkipDir
+		}
+		target := filepath.Join(dst, rel)
+		switch {
+		case d.IsDir():
+			return os.MkdirAll(target, 0o755)
+		case d.Type()&fs.ModeSymlink != 0:
+			l, err := os.Readlink(p)
+			if err != nil {
+				return err
+			}
+			return os.Symlink(l, target)
+		case d.Type().IsRegular():
+			in, err := os.Open(p)
+			if err != nil {
+				return err
+			}
+			defer in.Close()
+			w, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+			if err != nil {
+				return err
+			}
+			if _, err := io.Copy(w, in); err != nil {
+				w.Close()
+				return err
+			}
+			return w.Close()
+		}
+		return nil
+	})
+}

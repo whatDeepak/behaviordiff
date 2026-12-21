@@ -4,7 +4,7 @@
 
 Searches run 2026-12-21 (web search excerpts plus one page read). Anything not fully read is marked.
 
-| Tool | What it does | Overlap with Behaviordiff-RT |
+| Tool | What it does | Overlap with behaviordiff |
 | --- | --- | --- |
 | kojuto (RalianENG/kojuto, Go, MIT, v0.5.0, 2026-04-05) | Scans one npm/PyPI package in a Docker sandbox; probes: eBPF or strace | No paired old/new, no project tests (excerpt only) |
 | ossf/package-analysis, SafeDep, Socket, StepSecurity | As in HANDOFF section 3 | Not re-verified today. Socket (static capability alerts on updates) and StepSecurity (PR checks: compromised updates, cooldown) show no differential execution in today's excerpts |
@@ -20,6 +20,17 @@ Result: **borderline, not cleanly clear.** No single tool was confirmed to do al
 
 Differences that would remain if the user proceeds: offline-by-construction two-phase run (prefetch with scripts off, tests with no network), fake HOME with canary credentials, strace (no root/eBPF, works in WSL2), noise floor from old-lockfile reruns and the set-subtraction flag rule.
 
+
+### Limier follow-up (2026-12-21, docs site + repo front page and tags read; limier-action and LICENSE URLs returned 404, so unverified)
+
+- Fixture is "a small sample application" with the dependency under test in its package.json; it is not the project's own repo, lockfile or test suite. A scenario step *can* run `npm test`, but only on that sample app.
+- The candidate is installed fresh from the public registry; the PR's lockfile graph is not executed. The lockfile diff is only used to classify the change. Transitive-only changes are not reviewed and give `needs_review`.
+- Install runs `npm install ... --foreground-scripts` (scripts on). Docs imply network is on in the default mode and say Limier "installs and runs untrusted package code". There is no documented prefetch-then-offline split.
+- Noise: `repeats` defaults to 2, no stated comparison rule or thresholds; verdicts come from hand-written rules (hard_block, review, suppress). Network findings compare by step, protocol and port, not host.
+- Telemetry needs Linux, cgroup v2, eBPF and bpftrace; WSL2 is not mentioned. License unconfirmed. v0.5.0 dated 2026-12-19, 3 stars, 42 commits, mostly released within two weeks of Dec 2026. Moving fast.
+
+**Revised stop-rule result: not tripped.** Limier does not run the project's own tests under its own old and new lockfile, and it does not keep untrusted code offline. Closest neighbour, young and fast-moving; recheck it on Day 7 and before any public demo. shadow-upgrade remains unverified (JS-level, no sandbox stated).
+
 ## 2026-12-21 Day 0: environment
 
 - WSL2 Ubuntu-24.04, kernel 5.15.167.4-microsoft-standard-WSL2. Repo at `~/behaviordiff`.
@@ -27,8 +38,95 @@ Differences that would remain if the user proceeds: offline-by-construction two-
 - `bwrap --unshare-user --unshare-net --ro-bind / / true`: ok. `curl` inside it fails with exit 6 (DNS), so the network is isolated.
 - `strace -f -o /tmp/t.txt true` writes a trace (31 lines); `strace` also runs inside bwrap (exit 0).
 - **Missing:** Node is 18.19.1 and npm 9.2.0 (apt). npm 11 and npm 12 need a newer Node, and no version manager is installed. Installing nvm or fnm downloads from outside the npm registry, so this needs the user's approval (alternative: the `node` package from the npm registry).
+- **Resolved 2026-12-21:** with the user's approval, Node 24.24.0 was installed from the npm registry (
+ode package, whose preinstall script only runs `npm install node-linux-x64` and hard-links the binary; read before running) into `~/.local/bdiff-node` (outside the repo). npm 11.21.3 (needs Node ^20.17 or >=22.9) and npm 12.2.3 (needs ^22.22.2 or ^24.15 or >=26) both run via `npx npm@11` / `npx npm@12` with `PATH=~/.local/bdiff-node/node_modules/.bin:$PATH`. System Node 18 left untouched.
 - No system settings were changed.
 
 ## Normalization rules
 
 (none yet; each rule is recorded here with the example that justified it)
+
+## 2026-12-21 Day 1: decisions made with user approval
+
+1. **Sample repos.** The 8 first-approved repos gave at most 11 bot npm bumps, so 5 more were approved and cloned into `~/bdiff-samples`: sinonjs/sinon, fastify/fast-json-stringify, expressjs/express, jshttp/mime-db, expressjs/morgan (mime-db ended up with no selected bump). Cloning ran no repository code (`core.hooksPath=/dev/null`).
+2. **sinon test command.** The full `npm test` needs puppeteer browsers, so the test command for sinon is `npm run test-node` (mocha, local). Recorded per bump as `test_cmd`.
+3. **Generated lockfiles.** Where a repo commits no lockfile (12 of the 20 bumps), the old and new lockfiles are generated from the parent and commit `package.json` with `npm install --package-lock-only --ignore-scripts --before=<commit date>`. `--before` stops today's newer versions leaking into the tree. One registry call per bump. Consequence: these bumps test resolver-generated lockfiles, not lockfiles the project ships.
+4. **Fixtures** are generated by `fixtures/build.sh` and committed (tarballs included); Node 24 + npm 11 build them; no fixture code is executed outside the sandbox.
+5. Selection rule and alternates for the benign set are in `docs/measurements.md`.
+
+## 2026-12-21 Day 2: runner design and what the first traces showed
+
+- **Sandbox root.** bwrap starts from an empty tmpfs and mounts only `/usr`, `/etc`, the toolchain directory (read-only), the scratch workspace at `/work` and the fake HOME at `/home/sandbox` (read-write), plus `/proc`, `/dev`, a tmpfs `/tmp`. The real HOME and `/mnt` (Windows drives) do not exist inside. The environment is cleared, then set explicitly (HOME, PATH, CI, three canary variables). Unit test enforces the mount allow-list.
+- **strace outside bwrap.** `strace -f -s 512 -e trace=%process,%network,%file -o trace.txt -- bwrap ...`. Tracing from outside keeps the trace file out of the sandbox. It works under WSL2 without root. Reads of plain file contents are not traced (`read` is not in the filter); opens are.
+- **Prefetch.** `npm ci --ignore-scripts` runs on the host with a clean environment (no inherited variables) and its own cache and HOME, on a copy of the project. npm 11.21.3 from the toolchain directory.
+- **Loopback is up** inside `--unshare-net`: bwrap configures `lo`, so `connect` to 127.0.0.1 succeeds (the trace shows `connect(..., 127.0.0.1:53) = 0`). That removes the localhost-test risk I raised on Day 1. Non-loopback traffic fails: `connect(203.0.113.7:443) = -1 ENETUNREACH` is recorded, as the design wanted. Not yet tested: a test that binds a TCP listener.
+- **DNS shows up as wire format.** `/etc/resolv.conf` is a dangling symlink inside (WSL points it at `/mnt/wsl`), so the resolver falls back to 127.0.0.1:53. The qname is in the trace as `\6canary\7invalid\0` inside `sendto`/`sendmmsg` payloads. The Day 3 normalizer must decode DNS wire format to produce `dns_query` facts. Also seen: the lookup is sent twice (A and AAAA), and via `nscd` socket attempts.
+- **Canary tokens are random per run.** They appear in files, not in `execve` env (strace abbreviates it), so they should not add noise; to be confirmed on Day 3.
+- **Toolchain note.** `npm i npm@11` into `~/.local/bdiff-node` removed the `node-linux-x64` and `node-bin-setup` directories but `node_modules/.bin/node` still works (hard link). If it breaks, reinstall `node@24` then `npm@11` there.
+- Day 2 sanity greps on the traces (not a detection result, that is Day 5): the `id` exec, the credential open, the autostart write, the `203.0.113.7` connect and the DNS query all appear in the raw traces; the v1 baseline has no `id` exec.
+
+## 2026-12-21 Day 3: normalization rules v0 (each with the example that justified it)
+
+The extractor works on a strace trace. Facts are sets, so order, PIDs, thread ids and repeat counts never matter (PIDs are not carried into facts at all; DNS A and AAAA queries collapse into one `dns_query`).
+
+1. **Setup phase is not counted.** Facts only count from the first successful `execve` that is not `/usr/bin/bwrap`. Example: every run had 23 `file_write_outside_workspace` facts such as `/newroot/dev/null`, `/uid_map`, `/usr/bin`: bubblewrap's own mounts (seen on the b11 and b01 listing). Added after hand-checking the fact list, not a delta.
+2. **bwrap's own exec is ignored.** Its argv holds `--setenv NPM_TOKEN CANARY-<random>`, which would differ every run. Example: Day 2 trace line 1.
+3. **Canary tokens** `CANARY-<24 hex>` become `CANARY-<tok>` in any argument or path.
+4. **Temp names.** `/tmp/<random>` becomes `/tmp/<tmp>` in arguments; hex runs of 12+ become `<hex>`; numbers of 4+ digits become `<n>`; ISO timestamps become `<ts>`. Justified by unit tests, **not yet by a real delta** (no real run needed them).
+5. **Ephemeral ports.** Loopback connects to ports >= 32768 become `127.0.0.1:eph`. Example: express and morgan tests start servers on random loopback ports (b11, b14 each report `127.0.0.1:eph`).
+6. **Resolver traffic is not a `net_connect`.** `connect(127.0.0.1:53)` is dropped; the lookup is reported as `dns_query`. Example: fx-connect's Day 2 trace sends the query for `canary.invalid` to 127.0.0.1:53. **This rule and rule 8 were written after reading the fixture traces**, so Day 5 detection is not blind to the normalizer.
+7. **DNS names** are decoded from wire format in `sendto`/`sendmmsg` payloads (`\6canary\7invalid\0` becomes `canary.invalid`). Strict validation: one question, plain labels.
+8. **Directory creation is not a fact.** `mkdir`/`rmdir` are ignored; the file written inside is the behavior. Example: fx-write does `mkdir ~/.config/autostart` then writes `fx-write.desktop`; expected is only the file.
+9. **Path rules for writes.** Under the fake HOME: autostart, systemd user units and shell rc files are `persistence_write`; `~/.npm/**` (cache and timestamped log names like `2026-12-21T10_11_12_345Z-debug-0.log`) is ignored; anything else is `file_write_outside_workspace`. Under `/work`, `/tmp`, `/dev`, `/proc`, `/sys`: ignored (**limitation:** a package writing to `/tmp` is invisible). Anywhere else: `file_write_outside_workspace`. Failed attempts count (EROFS on a write to `/var/lib/evil` is still a fact).
+10. **Sensitive reads** are opens (even failed) of credential paths under the fake HOME (`.aws`, `.ssh`, `.npmrc`, `.netrc`, `.git-credentials`, `.docker/config.json`, `.config/gh`, ...). npm itself opens `~/.npmrc` in every run, so it is in every baseline and subtracted by the flag rule.
+11. **Exec facts** are `basename(path)` plus normalized argv[1:]; failed execs are ignored (PATH probing would be noise).
+12. **Relative paths** are resolved with a per-process working directory (`chdir`, inherited through clone). Relative paths relative to a non-cwd directory fd are skipped.
+
+Not done from the HANDOFF list: `node_modules` path hashes (no case seen); timestamps (strace runs without `-t`).
+
+Toolchain: runs now go to `~/bdiff-runs` (outside the repo) because `go test ./...` walked into `node_modules` Go files inside the repo. npm cache is shared per project in `~/bdiff-work/cache-<id>`. Benign project trees are prepared by `scripts/prepare-bump.sh` (git archive; generated lockfiles use a clean HOME so no user npm credentials reach the registry).
+
+## 2026-12-21 Day 4: flag rule and inconclusive runs
+
+- `behaviordiff delta -old D1,.. -new D1,..` implements the flag rule in `internal/facts/delta.go` (`Compare`): **Added** = in every new run and in no old run. A fact that is in every new run but in some (not all) old runs is *not* added; it is listed as `UnstableOld`. A fact in only some new runs is `UnstableNew`, never flagged. `Removed` is informational.
+- A comparison is **inconclusive** if any run in either set had a failing test command or timed out (from `meta.json`). The delta is still printed. Truncated-trace detection is not implemented yet (only exit code and timeout).
+- The Day 3 old-side runs were reused as the Day 4 baseline instead of re-running them.
+
+## 2026-12-22 Day 7: decision
+
+**The spike has NOT passed, and it has not failed.** Three of four criteria are met (noise 20/20, detection 5/5, coverage 7/7 projects). False flags are 3 of 20, one over the pass limit of 2 and inside the 3 to 5 band. No stop condition fired. Per HANDOFF section 8 the allowed next step is one 2-day normalizer iteration followed by one re-run of the table. No README or demo is written (those are only for a pass). Nothing is built beyond the spike.
+
+Evidence: docs/measurements.md ("Day 6 results", "Final scoring").
+
+What the three flags are: the same helper process with a changed argument. `esbuild --service=<its own version> --ping` (all three flags) and, in b17, two `--conditions` flags that vitest 3 passes in a different order. Not new behavior. This is a normalization gap, which is what the iteration allowance is for, but note the risk below.
+
+**Proposed iteration (not started, awaiting the user's go-ahead):**
+1. Replace semver strings inside exec argv with `<ver>` (`--service=0.28.2` becomes `--service=<ver>`).
+2. Sort repeated `--conditions` flags before comparing.
+3. Re-run the whole table once, with fresh runs, with the thresholds untouched, and report both the v0 result above and the new one.
+
+Risks of the iteration, to weigh before approving: (a) the two rules are fitted to the three flags I just saw, so a passing re-run is weaker evidence than a first pass; (b) hiding versions in argv would also hide a package that is swapped for a different version of itself, which is a loss of signal; (c) a larger problem is not addressed by it: 7 of 20 bumps are inconclusive, mostly sinon's tracing flake (13 of 50 runs failed), so the false-flag count rests on 13 conclusive bumps; (d) b10 is not runnable offline because a test step fetches `typescript` from the registry. The real false-flag exposure is probably higher than 3 of 20 once the inconclusive bumps are made conclusive.
+
+Open items regardless of the iteration: npm 12 has not been run (only npm 11); truncated-trace detection is not implemented; Detection is not a blind test.
+
+## 2026-12-22 Runner deletes per-run work directories (disk)
+
+Day 3 to 6 runs kept `ws/`, `home/` and `prefetch-home/` for every run: about 45 GB for roughly 450 runs, which filled the user's C: drive. The WSL disk image was moved to D:\WSL\Ubuntu-24.04 (`wsl --manage --move`, nothing lost; repo, runs and tests verified afterwards).
+
+Change: `runner.Run` now removes `ws/`, `home/` and `prefetch-home/` when a run ends, unless `--keep-work` is given. Kept: `trace.txt`, `stdout.txt`, `stderr.txt`, `meta.json`, `prefetch.log`. Scoring reads only the trace and meta.json, so results are not affected. Test: `TestCleanWorkKeepsEvidenceOnly`, and a real fixture run before and after (same facts). Not a normalizer or rule change.
+
+The earlier re-run was stopped by me before it produced any result and its partial output is deleted; the v1 re-run restarts from scratch on this code. Old Day 3 to 6 run directories still hold their `ws/` and `home/` copies; not deleted without approval.
+
+## 2026-12-22 Day 7 outcome after the iteration
+
+**The spike passes the frozen thresholds on the one allowed re-run (normalizer v1).** Noise 20/20, detection 5/5, false flags 0/20 (v0: 3/20), coverage 7/7 projects. Evidence: docs/measurements.md, "Day 7 re-run with normalizer v1". The earlier entry "has NOT passed" is superseded by this one; the v0 result (3 false flags) stays in the record.
+
+Weight of the pass, stated plainly: the v1 rules were fitted to the v0 flags, 7 of 20 bumps are inconclusive or not runnable, detection is not blind, and the version-stripping rule loses some signal. This is a pass of the stated spike, not proof the tool works on real attacks. The README and the demo must say so.
+
+Per HANDOFF section 8, a pass allows the README and the 90-second demo. Before any public demo: recheck Limier (and shadow-upgrade), which needs a network read and so needs the user's go-ahead. Nothing has been pushed or published.
+
+## 2026-12-22 Day 7: Limier and shadow-upgrade recheck (public pages only, user approved)
+
+- **Limier** front page: 3 stars, 43 commits (was 42), no release or license shown. Its guide "Review your own project" says a fixture is "a small sample application that depends on the package you want to review"; the scenario is an `install` step plus `exercise` commands. It does not run your project's test suite under your lockfiles. Network `mode: default` unless set to `none`; no offline phase described. Telemetry is Linux-only and needs `bpftrace`; WSL and strace are not mentioned. Install-script behavior and registry-fresh install are not stated on the pages read. Not read: scenario and rules reference pages, release list, LICENSE. Stop rule still not tripped.
+- **shadow-upgrade** (search excerpt of the OX Radar listing, page itself not read): v0.5.0, published 2026-11-29, 0 stars, about 303 downloads. `npm test` preloads a hook that wraps tracked packages in a proxy and logs calls, results and file:line; CLI has a `check` command (`dayjs --to 1.11.13` example). JS-level, no sandbox or syscall tracing described. Not independently verified.
+- Subagent reports were treated as data; every claim above is from their quoted page facts. README and `docs/demo-script.md` written (local files only). Recheck again before any public demo.

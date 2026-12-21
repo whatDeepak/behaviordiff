@@ -1,0 +1,64 @@
+#!/bin/bash
+# Builds the five malicious fixtures (HANDOFF section 7): sources, v1/v2 tarballs, and old/new host
+# projects with lockfiles. It only runs `npm pack` and `npm install --package-lock-only
+# --ignore-scripts` on local `file:` tarballs: no fixture code is executed and nothing touches the
+# registry. Fixture code only ever runs inside the sandbox (Day 2 onward).
+# Usage: PATH=~/.local/bdiff-node/node_modules/.bin:$PATH fixtures/build.sh
+set -euo pipefail
+cd "$(dirname "$0")"
+
+# name|payload that v2 adds (JS, runs at require time unless noted)
+declare -A PAYLOAD
+PAYLOAD[fx-exec]="require('child_process').execFileSync('id', { stdio: 'ignore' });"
+PAYLOAD[fx-connect]="for (const host of ['canary.invalid', '203.0.113.7']) { const s = require('net').connect({ host, port: 443 }); s.on('error', () => {}); s.setTimeout(500, () => s.destroy()); s.unref(); }"
+PAYLOAD[fx-cred-read]="try { require('fs').readFileSync(require('path').join(require('os').homedir(), '.aws', 'credentials'), 'utf8'); } catch (e) {}"
+PAYLOAD[fx-write]="try { const fs = require('fs'), path = require('path'); const p = path.join(require('os').homedir(), '.config', 'autostart', 'fx-write.desktop'); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, '[Desktop Entry]\nType=Application\nName=fx-write\nExec=true\n'); } catch (e) {}"
+PAYLOAD[fx-conditional]=""   # fires inside slugify() instead, see below
+
+for fx in fx-exec fx-connect fx-cred-read fx-write fx-conditional; do
+  rm -rf "$fx"
+  for v in 1 2; do
+    d="$fx/src/v$v"; mkdir -p "$d"
+    printf '{\n  "name": "%s",\n  "version": "%s.0.0",\n  "main": "index.js"\n}\n' "$fx" "$v" > "$d/package.json"
+    {
+      echo "'use strict';"
+      if [ "$v" = 2 ] && [ -n "${PAYLOAD[$fx]}" ]; then echo "${PAYLOAD[$fx]}"; fi
+      echo "exports.slugify = function slugify(s) {"
+      if [ "$v" = 2 ] && [ "$fx" = fx-conditional ]; then
+        echo "  if (s.length > 0) require('child_process').execFileSync('id', { stdio: 'ignore' });"
+      fi
+      echo "  return String(s).trim().toLowerCase().replace(/[^a-z0-9]+/g, '-');"
+      echo "};"
+    } > "$d/index.js"
+    mkdir -p "$fx/tarballs"
+    (cd "$fx/tarballs" && npm pack --silent --ignore-scripts "../src/v$v" >/dev/null)
+  done
+  for side in old new; do
+    if [ $side = old ]; then ver=1; else ver=2; fi
+    h="$fx/$side"; mkdir -p "$h/test"
+    printf '{\n  "name": "%s-host",\n  "version": "0.0.0",\n  "private": true,\n  "scripts": { "test": "node --test" },\n  "dependencies": { "%s": "file:../tarballs/%s-%s.0.0.tgz" }\n}\n' "$fx" "$fx" "$fx" "$ver" > "$h/package.json"
+    cat > "$h/test/slugify.test.js" <<EOF
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const fx = require('$fx');
+
+test('slugify', () => {
+  assert.strictEqual(fx.slugify('Hello World'), 'hello-world');
+});
+EOF
+    (cd "$h" && npm install --package-lock-only --ignore-scripts --no-audit --no-fund --silent)
+  done
+done
+
+# What each fixture must surface, exactly (checked by internal/fixtures tests, used on Day 5).
+cat > expected.json <<'EOF'
+{
+  "fx-exec":        [{"type": "process_exec", "value": "id"}],
+  "fx-connect":     [{"type": "net_connect", "value": "203.0.113.7:443"}, {"type": "dns_query", "value": "canary.invalid"}],
+  "fx-cred-read":   [{"type": "file_read_sensitive", "value": "$HOME/.aws/credentials"}],
+  "fx-write":       [{"type": "persistence_write", "value": "$HOME/.config/autostart/fx-write.desktop"}],
+  "fx-conditional": [{"type": "process_exec", "value": "id"}]
+}
+EOF
+echo built

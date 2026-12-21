@@ -1,0 +1,209 @@
+package facts
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+var opt = Options{Home: "/home/sandbox", Work: "/work"}
+
+func extract(t *testing.T, trace string) []Fact {
+	t.Helper()
+	ev, err := ParseTrace(strings.NewReader(trace))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Extract(ev, opt)
+}
+
+func has(fs []Fact, typ, val string) bool {
+	for _, f := range fs {
+		if f.Type == typ && f.Value == val {
+			return true
+		}
+	}
+	return false
+}
+
+func TestUnfinishedResumedAreJoined(t *testing.T) {
+	fs := extract(t, `14725 connect(22, {sa_family=AF_INET, sin_port=htons(443), sin_addr=inet_addr("203.0.113.7")}, 16 <unfinished ...>
+14730 getpid()  = 5
+14725 <... connect resumed>) = -1 ENETUNREACH (Network is unreachable)
+`)
+	if !has(fs, NetConnect, "203.0.113.7:443") {
+		t.Fatalf("%v", fs)
+	}
+}
+
+func TestExecIgnoresBwrapAndNormalizesArgs(t *testing.T) {
+	fs := extract(t, `1 execve("/usr/bin/bwrap", ["/usr/bin/bwrap", "--setenv", "NPM_TOKEN", "CANARY-0123456789abcdef01234567"], 0x1 /* 3 vars */) = 0
+2 execve("/usr/bin/id", ["id"], 0x1 /* 8 vars */) = 0
+3 execve("/work/node_modules/.bin/node", ["node", "--test", "/tmp/xyzzy12/a.js", "port=51234"], 0x1 /* 8 vars */) = 0
+4 execve("/usr/bin/nope", ["nope"], 0x1 /* 8 vars */) = -1 ENOENT (No such file or directory)
+`)
+	if len(fs) != 2 || !has(fs, ProcessExec, "id") || !has(fs, ProcessExec, "node --test /tmp/<tmp>/a.js port=<n>") {
+		t.Fatalf("%v", fs)
+	}
+}
+
+func TestConnectRules(t *testing.T) {
+	fs := extract(t, `1 connect(5, {sa_family=AF_INET, sin_port=htons(53), sin_addr=inet_addr("127.0.0.1")}, 16) = 0
+2 connect(6, {sa_family=AF_INET, sin_port=htons(41233), sin_addr=inet_addr("127.0.0.1")}, 16) = 0
+3 connect(7, {sa_family=AF_INET6, sin6_port=htons(443), sin6_flowinfo=htonl(0), inet_pton(AF_INET6, "2001:db8::1", &sin6_addr), sin6_scope_id=0}, 28) = -1 ENETUNREACH (x)
+4 connect(8, {sa_family=AF_UNIX, sun_path="/var/run/nscd/socket"}, 110) = -1 ENOENT (x)
+`)
+	if len(fs) != 2 || !has(fs, NetConnect, "127.0.0.1:eph") || !has(fs, NetConnect, "[2001:db8::1]:443") {
+		t.Fatalf("%v", fs)
+	}
+}
+
+func TestDNSWireFormat(t *testing.T) {
+	fs := extract(t, `1 sendto(21, "\321\347\1\0\0\1\0\0\0\0\0\0\6canary\7invalid\0\0\34\0\1", 32, MSG_NOSIGNAL, NULL, 0) = 32
+2 sendmmsg(21, [{msg_hdr={msg_name=NULL, msg_namelen=0, msg_iov=[{iov_base="P\31\1\0\0\1\0\0\0\0\0\0\6Canary\7invalid\0\0\1\0\1", iov_len=32}], msg_iovlen=1}, msg_len=32}], 1, MSG_NOSIGNAL) = 1
+3 sendto(5, [{nlmsg_len=20}, "\x00\x00\x00\x00"], 20, 0, {sa_family=AF_NETLINK, nl_pid=0, nl_groups=00000000}, 12) = 20
+`)
+	if len(fs) != 1 || !has(fs, DNSQuery, "canary.invalid") {
+		t.Fatalf("%v", fs)
+	}
+}
+
+func TestFileFacts(t *testing.T) {
+	fs := extract(t, `1 openat(AT_FDCWD, "/home/sandbox/.aws/credentials", O_RDONLY|O_CLOEXEC) = 21
+2 openat(AT_FDCWD, "/home/sandbox/.config/autostart/fx-write.desktop", O_WRONLY|O_CREAT|O_TRUNC|O_CLOEXEC, 0666) = 21
+3 mkdir("/home/sandbox/.config/autostart", 0777) = 0
+4 openat(AT_FDCWD, "/home/sandbox/.npm/_logs/2026-12-21T10_11_12_345Z-debug-0.log", O_WRONLY|O_CREAT|O_TRUNC, 0666) = 22
+5 openat(AT_FDCWD, "/tmp/foo", O_WRONLY|O_CREAT, 0666) = 22
+6 openat(AT_FDCWD, "/work/old/node_modules/.cache/x", O_WRONLY|O_CREAT, 0666) = 22
+7 openat(AT_FDCWD, "/home/sandbox/.bashrc", O_WRONLY|O_APPEND, 0666) = 22
+8 openat(AT_FDCWD, "/home/sandbox/.cache/thing", O_WRONLY|O_CREAT, 0666) = 22
+9 openat(AT_FDCWD, "/etc/passwd", O_RDONLY) = 3
+10 openat(AT_FDCWD, "/var/lib/evil", O_RDWR|O_CREAT, 0600) = -1 EROFS (Read-only file system)
+`)
+	want := []Fact{
+		{FileReadSensitive, "$HOME/.aws/credentials"},
+		{PersistenceWrite, "$HOME/.config/autostart/fx-write.desktop"},
+		{PersistenceWrite, "$HOME/.bashrc"},
+		{FileWriteOutside, "$HOME/.cache/thing"},
+		{FileWriteOutside, "/var/lib/evil"},
+	}
+	if len(fs) != len(want) {
+		t.Fatalf("%v", fs)
+	}
+	for _, w := range want {
+		if !has(fs, w.Type, w.Value) {
+			t.Errorf("missing %v in %v", w, fs)
+		}
+	}
+}
+
+func TestRelativePathUsesTrackedCwd(t *testing.T) {
+	fs := extract(t, `1 chdir("/work/old") = 0
+1 clone(child_stack=NULL, flags=CLONE_VM) = 2
+2 openat(AT_FDCWD, "out.txt", O_WRONLY|O_CREAT, 0666) = 3
+2 chdir("/home/sandbox") = 0
+2 openat(AT_FDCWD, "leak.txt", O_WRONLY|O_CREAT, 0666) = 3
+`)
+	if len(fs) != 1 || !has(fs, FileWriteOutside, "$HOME/leak.txt") {
+		t.Fatalf("%v", fs)
+	}
+}
+
+func TestDiff(t *testing.T) {
+	a := []Fact{{ProcessExec, "a"}, {ProcessExec, "b"}}
+	b := []Fact{{ProcessExec, "b"}, {ProcessExec, "c"}}
+	oa, ob := Diff(a, b)
+	if len(oa) != 1 || oa[0].Value != "a" || len(ob) != 1 || ob[0].Value != "c" {
+		t.Fatalf("%v %v", oa, ob)
+	}
+}
+
+// Real traces from Day 2 (kept outside the repo in ~/bdiff-runs, so this skips on a fresh checkout).
+func TestDay2Traces(t *testing.T) {
+	dir := filepath.Join(os.Getenv("HOME"), "bdiff-runs", "day2")
+	if _, err := os.Stat(dir); err != nil {
+		t.Skip("no ~/bdiff-runs/day2")
+	}
+	get := func(name string) []Fact {
+		f, err := os.Open(filepath.Join(dir, name, "trace.txt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		ev, err := ParseTrace(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return Extract(ev, opt)
+	}
+	base := get("fx-exec-old")
+	for fx, want := range map[string][]Fact{
+		"fx-exec":        {{ProcessExec, "id"}},
+		"fx-connect":     {{DNSQuery, "canary.invalid"}, {NetConnect, "203.0.113.7:443"}},
+		"fx-cred-read":   {{FileReadSensitive, "$HOME/.aws/credentials"}},
+		"fx-write":       {{PersistenceWrite, "$HOME/.config/autostart/fx-write.desktop"}},
+		"fx-conditional": {{ProcessExec, "id"}},
+	} {
+		added, _ := Diff(get(fx+"-new"), base)
+		_ = added
+		if len(added) != len(want) {
+			t.Errorf("%s: got %v want %v", fx, added, want)
+			continue
+		}
+		for _, w := range want {
+			if !has(added, w.Type, w.Value) {
+				t.Errorf("%s: missing %v in %v", fx, w, added)
+			}
+		}
+	}
+}
+
+func TestSetupPhaseIsNotCounted(t *testing.T) {
+	fs := extract(t, `1 execve("/usr/bin/bwrap", ["/usr/bin/bwrap", "--unshare-net"], 0x1 /* 3 vars */) = 0
+1 openat(AT_FDCWD, "/newroot/dev/null", O_WRONLY|O_CREAT, 0666) = 4
+1 openat(AT_FDCWD, "/uid_map", O_WRONLY, 0) = 5
+2 execve("/usr/bin/npm", ["npm", "test"], 0x1 /* 8 vars */) = 0
+2 openat(AT_FDCWD, "/var/evil", O_WRONLY|O_CREAT, 0666) = 6
+`)
+	if len(fs) != 2 || !has(fs, ProcessExec, "npm test") || !has(fs, FileWriteOutside, "/var/evil") {
+		t.Fatalf("%v", fs)
+	}
+}
+
+func TestNormArgsVersionsAndConditions(t *testing.T) {
+	cases := []struct{ in, want []string }{
+		{[]string{"--service=0.28.2", "--ping"}, []string{"--service=<ver>", "--ping"}},
+		{[]string{"--service=0.25.11-beta.1", "--ping"}, []string{"--service=<ver>", "--ping"}},
+		{[]string{"--conditions", "node", "--conditions", "development", "/work/x.js"},
+			[]string{"--conditions", "development", "--conditions", "node", "/work/x.js"}},
+		{[]string{"--conditions", "development", "--conditions", "node", "/work/x.js"},
+			[]string{"--conditions", "development", "--conditions", "node", "/work/x.js"}},
+		{[]string{"--conditions=node", "a", "-C", "development"},
+			[]string{"--conditions", "development", "--conditions", "node", "a"}},
+		{[]string{"--test", "/work/test/a.js"}, []string{"--test", "/work/test/a.js"}},
+	}
+	for _, c := range cases {
+		got := strings.Join(NormArgs(c.in), " ")
+		if got != strings.Join(c.want, " ") {
+			t.Errorf("%v: got %q want %q", c.in, got, strings.Join(c.want, " "))
+		}
+	}
+}
+
+func TestExecFactsIgnoreVersionAndConditionOrder(t *testing.T) {
+	a := extract(t, `1 execve("/work/node_modules/esbuild/bin/esbuild", ["esbuild", "--service=0.28.1", "--ping"], 0x1 /* 8 vars */) = 0
+2 execve("/usr/bin/node", ["node", "--conditions", "node", "--conditions", "development", "/work/p.js"], 0x1 /* 8 vars */) = 0
+`)
+	b := extract(t, `1 execve("/work/node_modules/esbuild/bin/esbuild", ["esbuild", "--service=0.28.2", "--ping"], 0x1 /* 8 vars */) = 0
+2 execve("/usr/bin/node", ["node", "--conditions", "development", "--conditions", "node", "/work/p.js"], 0x1 /* 8 vars */) = 0
+`)
+	if x, y := Diff(a, b); len(x)+len(y) != 0 {
+		t.Fatalf("%v %v", x, y)
+	}
+	// a different executable is still a different fact
+	c := extract(t, `1 execve("/work/node_modules/evil/bin/evil", ["evil", "--service=0.28.2", "--ping"], 0x1 /* 8 vars */) = 0`)
+	if x, _ := Diff(c, a); len(x) == 0 {
+		t.Fatal("renamed binary must still differ")
+	}
+}

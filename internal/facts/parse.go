@@ -1,0 +1,127 @@
+// Package facts turns a raw strace trace into a set of normalized behavior facts and compares sets.
+package facts
+
+import (
+	"bufio"
+	"io"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+// Event is one completed system call from the trace.
+type Event struct {
+	PID   int
+	Call  string
+	Args  string
+	Ret   string
+	Errno string
+}
+
+var (
+	lineRe       = regexp.MustCompile(`^(\d+)\s+([a-z_0-9]+)\((.*)\)\s+=\s+(-?\d+|0x[0-9a-f]+|\?)(?:\s+([A-Z][A-Z0-9_]+))?`)
+	unfinishedRe = regexp.MustCompile(`^(\d+)\s+(.*)\s<unfinished \.\.\.>$`)
+	resumedRe    = regexp.MustCompile(`^(\d+)\s+<\.\.\. [a-z_0-9]+ resumed>(.*)$`)
+)
+
+// ParseTrace reads strace -f output and joins "<unfinished ...>" and "<... resumed>" halves.
+func ParseTrace(r io.Reader) ([]Event, error) {
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 1<<20), 16<<20)
+	pending := map[int]string{}
+	var out []Event
+	for sc.Scan() {
+		line := sc.Text()
+		if m := unfinishedRe.FindStringSubmatch(line); m != nil {
+			pid, _ := strconv.Atoi(m[1])
+			pending[pid] = m[1] + " " + m[2]
+			continue
+		}
+		if m := resumedRe.FindStringSubmatch(line); m != nil {
+			pid, _ := strconv.Atoi(m[1])
+			head, ok := pending[pid]
+			if !ok {
+				continue
+			}
+			delete(pending, pid)
+			line = head + m[2]
+		}
+		m := lineRe.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		pid, _ := strconv.Atoi(m[1])
+		out = append(out, Event{PID: pid, Call: m[2], Args: m[3], Ret: m[4], Errno: m[5]})
+	}
+	return out, sc.Err()
+}
+
+var quotedRe = regexp.MustCompile(`"((?:[^"\\]|\\.)*)"`)
+
+// quoted returns every quoted string in s, unescaped.
+func quoted(s string) []string {
+	var out []string
+	for _, m := range quotedRe.FindAllStringSubmatch(s, -1) {
+		out = append(out, unescape(m[1]))
+	}
+	return out
+}
+
+// unescape decodes the C-style escapes strace prints (\n, \x41, \321, \0).
+func unescape(s string) string {
+	if !strings.Contains(s, `\`) {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c != '\\' || i+1 >= len(s) {
+			b.WriteByte(c)
+			continue
+		}
+		i++
+		switch d := s[i]; {
+		case d == 'n':
+			b.WriteByte('\n')
+		case d == 't':
+			b.WriteByte('\t')
+		case d == 'r':
+			b.WriteByte('\r')
+		case d == 'v':
+			b.WriteByte('\v')
+		case d == 'f':
+			b.WriteByte('\f')
+		case d == 'a':
+			b.WriteByte(7)
+		case d == 'b':
+			b.WriteByte(8)
+		case d == 'x' && isHex(s, i+1, 2):
+			v, _ := strconv.ParseUint(s[i+1:i+3], 16, 8)
+			b.WriteByte(byte(v))
+			i += 2
+		case d >= '0' && d <= '7':
+			j := i
+			for j < len(s) && j < i+3 && s[j] >= '0' && s[j] <= '7' {
+				j++
+			}
+			v, _ := strconv.ParseUint(s[i:j], 8, 16)
+			b.WriteByte(byte(v))
+			i = j - 1
+		default:
+			b.WriteByte(d)
+		}
+	}
+	return b.String()
+}
+
+func isHex(s string, from, n int) bool {
+	if from+n > len(s) {
+		return false
+	}
+	for _, c := range s[from : from+n] {
+		if !strings.ContainsRune("0123456789abcdefABCDEF", c) {
+			return false
+		}
+	}
+	return true
+}

@@ -1,6 +1,6 @@
 # behaviordiff
 
-Behaviordiff-RT: open-source Go CLI (Linux only, single binary). Runs a project's tests under the old and new lockfile in a bubblewrap sandbox with strace, and reports only the behaviors the bump added. Currently a 7-day spike; see `HANDOFF.md` (source of truth, in `D:\DeCODES\bdiff` on Windows) and `docs/`.
+behaviordiff: open-source Go CLI (Linux only, single binary). Runs a project's tests under the old and new lockfile in a bubblewrap sandbox with strace, and reports only the behaviors the bump added. Currently a 7-day spike; see `HANDOFF.md` (source of truth, in `D:\DeCODES\bdiff` on Windows) and `docs/`.
 
 ## Verify
 

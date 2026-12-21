@@ -1,3 +1,263 @@
 # Measurements
 
-Pass/fail thresholds are written here on Day 1 and not edited afterwards. Nothing measured yet.
+## Pass/fail table (written Day 1, 2026-12-21, before any trace was analysed; FROZEN)
+
+Copied from HANDOFF.md section 8. Do not edit thresholds after seeing results.
+
+| Criterion | Definition | Pass | Fail and stop | Result |
+| --- | --- | --- | --- | --- |
+| Noise | 5 benign projects, same lockfile rerun 5 times; run 1 vs runs 2 to 5 = 20 pairs; pair is clean if the delta is empty after normalization | >= 19 of 20 pairs empty | < 18 of 20 pairs empty | not measured |
+| Detection | 5 malicious fixtures; each must surface exactly the injected fact | >= 4 of 5 | < 3 of 5 | not measured |
+| False flags | 20 benign bumps flagged after the noise floor | <= 2 of 20 | > 5 of 20 | not measured |
+| Coverage | sampled projects whose tests run fully offline | >= 50% | < 50% | not measured |
+
+Spike passes only if all four pass.
+
+Iteration rule: with 3 to 5 false flags, or 18 of 20 clean noise pairs, one 2-day normalizer iteration is allowed, then the table is re-run once. After a fail, build nothing further and write down what was learned.
+
+Flag rule: a fact is reported only if it is absent from every old-lockfile run and present in every new-lockfile run.
+
+## Benign bump list
+
+**Status: selected, see the final section below. The 8 first-approved repositories alone did not yield 20 qualifying bumps.** Cloned 2026-12-21 into `~/bdiff-samples` (outside the repo), no code from them executed. Five more repositories were then approved (see decisions.md).
+
+Bot (Dependabot/Renovate) commits in the 8 approved repos, 46 in total:
+
+| Kind | Count | Notes |
+| --- | --- | --- |
+| GitHub Actions bumps (`.github/workflows` only) | about 33 | Irrelevant: they change no code that `npm test` runs |
+| npm bumps, `package.json` only | 5 | mime-types: eslint-plugin-import `c3ebfb1`, mocha `636cd1b`, eslint-plugin-markdown `c02166b`, eslint-plugin-promise `5e3bb15`; cookie-parser: eslint-plugin-import `cadc215`. No lockfile is committed in these repos |
+| npm bumps, `package-lock.json` | 6 | cookie: `9e41cf1`, `347bcd2` (lodash), `f05b197` (rollup), `e8db32e`; content-type: `5d8c14e` (brace-expansion), `e95453c` |
+| etag, debug, negotiator, accepts | 0 npm bumps | |
+
+So at most **11** bot npm bumps from 4 projects, and 4 of the 5 `package.json`-only ones are lint plugins that `npm test` probably never loads (a bump that cannot change a test run is a weak benign sample).
+
+Also found: maintainer-made `deps: <pkg>@<version>` commits (not bots), e.g. mime-types (`mime-db@1.54.0` `31561ea`, many older), accepts (`negotiator@0.6.3` `7847918`), cookie-parser (`mocha@9.2.2` `53edbda`, `cookie@0.7.2` `ccf1f54`), debug (`ms@2.1.2` `db306db`). Most predate 2023, so resolving their old dependency trees today needs `npm install --before=<commit date>` to avoid drift.
+
+Lockfiles: 5 of 8 repos commit none. For those, "old/new lockfile" means one generated from the old/new `package.json` with `npm install --package-lock-only --ignore-scripts --before=<commit date>`. This is a registry call per bump and is a design change to confirm, not assumed.
+
+### Candidate extra repos, checked 2026-12-21 (public GitHub pages only, nothing cloned)
+
+My first guesses were mostly wrong (no bot config, or no lockfile). Result of reading 17 candidates. npm bot commits are Dependabot commits that change npm deps, since 2024-12-21 unless noted.
+
+| Repo | Lockfile | npm bot commits | `npm test` | Notes |
+| --- | --- | --- | --- | --- |
+| sinonjs/sinon | package-lock.json | about 17 | full `npm test` needs puppeteer browsers; `npm run test-node` is mocha, local | Best source of bumps. Needs the test command to be `test-node` |
+| fastify/fast-json-stringify | none | about 8 | `node --test` + c8 + tstyche, local | |
+| expressjs/express | none | 7 (devDeps, first page only) | mocha; connect-redis devDep, Redis need unverified | |
+| jshttp/mime-db | none | 3 (undici devDep) | mocha, local (test files not read) | |
+| expressjs/morgan | none | 1, on-finished is a runtime dep | mocha, local | Only runtime-dependency bump seen |
+| pillarjs/send, finalhandler; expressjs/body-parser, serve-static | none | 1 to 2 each, devDeps | mocha, local | Too few each |
+| markdown-it, luxon, uuid, path-to-regexp, validator.js, js-yaml, weak-lru-cache | various | 0 to 1 | js-yaml needs network | No bot history; skipped |
+| ai/nanoid | pnpm-lock.yaml | 9, mostly vite | pnpm; prebuild test not read | Needs pnpm; skipped |
+
+## Benign set: the 20 bumps (selected 2026-12-21, before any trace was analysed; FROZEN)
+
+Machine-readable list: `benign/bumps.json` (checked against the cloned git history: every commit is by dependabot, with matching date, package and versions).
+
+Selection rule, applied by hand to the Dependabot npm commits in the 9 cloned projects: (1) the bump must change a package a test run can plausibly load: runtime dependencies, the test runner or coverage tool, or a library the tests use; (2) skip lint plugins, type tooling, build-only and fetch-script-only packages, GitHub Actions; (3) at most 5 per project, spread across projects, with runtime-dependency bumps preferred; (4) no choice depends on any trace result. Alternates (used only if a pair cannot be built or installed at all, never because of a trace result): sinon `dae4feab`, `45c15368`; express hbs `4fe723da`; mime-db `ba120a7`; cookie `f05b197`.
+
+| id | project | commit | package | from to | kind | lockfile |
+| --- | --- | --- | --- | --- | --- | --- |
+| b01 | sinon | 15b32557 | js-yaml | 4.2.0 to 4.3.0 | dev | committed |
+| b02 | sinon | e5f735f4 | ws | 8.20.0 to 8.21.1 | prod | committed |
+| b03 | sinon | 040aa0d5 | npm-patches group (10) | | prod | committed |
+| b04 | sinon | 415382f4 | undici | 6.25.0 to 6.27.0 | dev | committed |
+| b05 | sinon | ce320f88 | npm-patches group (5) | | dev | committed |
+| b06 | fast-json-stringify | 6196a65 | fast-uri | 3.1.2 to 4.0.0 | prod | generated |
+| b07 | fast-json-stringify | e4c56af | json-schema-ref-resolver | 2.0.1 to 3.0.0 | prod | generated |
+| b08 | fast-json-stringify | 474249f | @fastify/merge-json-schemas | 0.1.1 to 0.2.0 | prod | generated |
+| b09 | fast-json-stringify | d4d96ed | fast-uri | 2.4.0 to 3.0.0 | prod | generated |
+| b10 | fast-json-stringify | 2feaab4 | c8 | 11.0.0 to 12.0.0 | dev | generated |
+| b11 | express | 7ef98448 | morgan | 1.12.0 to 1.12.1 | dev | generated |
+| b12 | express | ba006766 | morgan | 1.10.1 to 1.11.0 | dev | generated |
+| b13 | express | a3714473 | hbs | 4.2.0 to 4.2.1 | dev | generated |
+| b14 | morgan | 1d006e6 | on-finished | 2.3.0 to 2.4.1 | prod | generated |
+| b15 | mime-types | 636cd1b | mocha | 10.2.0 to 10.8.2 | dev | generated |
+| b16 | cookie | e8db32e | npm_and_yarn group (6) | | prod | committed |
+| b17 | cookie | 9e41cf1 | npm_and_yarn group (4) | | prod | committed |
+| b18 | cookie | 347bcd2 | lodash | | dev | committed |
+| b19 | content-type | e95453c | npm_and_yarn group (2) | | dev | committed |
+| b20 | content-type | 5d8c14e | brace-expansion | | dev | committed |
+
+Known weaknesses of this set, stated up front: 7 projects (not 9, since accepts/cookie-parser/mime-db/etc. gave no usable bump); 5 bumps are Dependabot groups, which change several packages at once; 12 of 20 use generated lockfiles; the "prod"/"dev" label is Dependabot's title prefix, not verified against the resolved tree. Sample projects that cannot run offline are counted in Coverage and their bumps are reported "not runnable", not replaced.
+
+## Noise floor, Day 3 (2026-12-21)
+
+Method (HANDOFF section 8): 5 benign projects, each run 5 times on the same old lockfile in the sandbox (prefetch with scripts off, offline tests, strace, fake HOME). Run 1 compared with runs 2 to 5 = 4 pairs per project, 20 pairs. A pair is clean if the symmetric difference of the two fact sets is empty. Normalizer v0 was committed (`5f765c7`) before these runs. Projects: the old side of the first bump per project in the benign list: b01 sinon, b06 fast-json-stringify, b11 express, b14 morgan, b15 mime-types. Test commands: `npm run test-node` for sinon, `npm test` for the rest.
+
+| Project | Tests offline | Run exits (r1 to r5) | Facts (r1) | Clean pairs |
+| --- | --- | --- | --- | --- |
+| b01 sinon | yes, 1560 mocha tests | 1, 0, 0, 1, 0 | 13 | 4/4 |
+| b06 fast-json-stringify | yes, 472 node tests | 0, 0, 0, 0, 0 | 72 | 4/4 |
+| b11 express | yes, 1261 mocha tests, including servers on loopback | 0 x5 | 7 | 4/4 |
+| b14 morgan | yes, 82 tests | 0 x5 | 7 | 4/4 |
+| b15 mime-types | yes, 47 tests | 0 x5 | 6 | 4/4 |
+| **Total** | 5/5 ran offline | | | **20/20 clean pairs** |
+
+Result against the frozen threshold (>= 19 of 20): **met, 20/20.**
+
+Caveats, stated up front:
+- **sinon is flaky under tracing.** Runs 1 and 4 exited 1: the test "warns of potential leak when many fakes are created" hit mocha's 2000 ms timeout, which I attribute to strace slowing the process (not proven; the same test passed in the other three runs and in the trial run). The tool would call these runs inconclusive. Their facts are identical to the passing runs, so the pairs are clean either way, but run 1 (the base) is one of the failing runs. Counting only passing runs gives 2 pairs, also clean.
+- **The figure is for the "setup-phase" extraction.** The pair results were computed first with extraction as committed, then again after adding the setup-phase rule (below) on the same traces. Both give 20/20. The fact counts above are after the rule.
+- **Quiet by construction in two ways:** writes under `/tmp`, `/dev`, `/proc`, `/sys`, `/work` and `~/.npm` are ignored, and facts are sets (counts and order never matter). The noise floor says nothing about behavior the rules hide.
+- These are the same lockfile and the same machine; no clock, load or network variation was introduced.
+- Hand check: I listed every fact of b11 and b01 r1. Besides the process tree of npm/mocha/node and the `~/.npmrc` read by npm itself, the only other facts were the sandbox launcher's own mount writes (23 `/newroot/...` paths), which led to the setup-phase rule.
+
+Coverage so far: 5 of 5 sampled projects ran their tests fully offline in the sandbox (0 failed to start). The Coverage criterion (>= 50% of sampled projects) is measured on Day 6 over all projects; the 2 not yet run are cookie and content-type.
+
+## Paired old/new runs, Day 4 (2026-12-21)
+
+Method: 5 benign bumps, one per project (the first in each project's list): b01, b06, b11, b14, b15. Old side = the five Day 3 runs on the old lockfile, reused as the baseline (same trees, nothing changed since). New side = five fresh runs on the new lockfile, prepared the same way (`scripts/prepare-bump.sh ... new`). `behaviordiff delta` applies the flag rule: reported only if in every new run and in no old run. Facts also listed if unstable (some but not all runs).
+
+| Bump | Change | New lockfile vs old | Bump exercised by the tests? | Test exits (old / new) | Added | Removed | Unstable |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| b01 sinon | js-yaml 4.2.0 to 4.3.0 (dev) | only js-yaml changes | **no**: js-yaml files are never opened in the trace, old or new | old 1,0,0,1,0 / new all 0 | 0 | 0 | 0 |
+| b06 fast-json-stringify | fast-uri 3.1.2 to 4.0.0 (prod, major) | fast-uri 4.0.0 top level, 3.1.2 still nested under ajv | yes: 283 vs 278 opens of fast-uri files | all 0 | 0 | 0 | 0 |
+| b11 express | morgan 1.12.0 to 1.12.1 (dev) | only morgan changes | yes: 13 opens | all 0 | 0 | 0 | 0 |
+| b14 morgan | on-finished 2.3.0 to 2.4.1 (prod) | only on-finished changes | yes: 2 opens | all 0 | 0 | 0 | 0 |
+| b15 mime-types | mocha 10.2.0 to 10.8.2 (dev, test runner) | mocha plus transitive (ansi-colors, chokidar, diff, glob 7 to 8, ...) | yes: 93 vs 83 opens | all 0 | 0 | 0 | 0 |
+
+Raw fact-set sizes (run 1, old vs new) are identical for all five: 13/13, 72/72, 7/7, 7/7, 6/6.
+
+### Hand check and classification
+
+There were no deltas to classify: **0 flagged facts, 0 removed, 0 unstable across the 5 bumps.** What I checked by hand instead, so that "empty" is not taken on trust:
+- The new runs really used the new versions (read `node_modules/<pkg>/package.json` in each run's workspace): all five show the new version installed.
+- Whether the tests touched the bumped package at all (opens in the trace). Four of five did. **b01 did not**, so its empty result says nothing about the bump; it is a true negative that could not have been a positive.
+- b01 is **inconclusive** by the tool's own rule because two of its old runs failed (the Day 3 timeout flake); its new runs all passed.
+
+Classification: b06, b11, b14, b15 = benign, correctly empty. b01 = benign but unexercised and inconclusive. **False flags so far: 0 of 5.** This is the first 5 of the 20 benign bumps; the false-flag criterion (<= 2 of 20) is measured on Day 6.
+
+Limits to keep in mind: all five are bumps that add no new behavior, so this run could only show a false flag, never a detection; the normalizer ignores `/tmp` and `~/.npm` writes; the old baseline is the same set of runs used for the Day 3 noise floor, so the two measurements are not independent.
+
+## Detection, Day 5 (2026-12-21)
+
+Method: for each of the 5 malicious fixtures, 5 sandboxed traced runs on the old lockfile (v1) and 5 on the new (v2), 50 runs in total, all exit 0. Code was the committed state `b45a193`; **no normalizer or runner change was made on Day 5.** `behaviordiff delta` (flag rule) output was compared with `fixtures/expected.json`. "Caught" = the Added set equals the expected set exactly (nothing missing, nothing extra) and the comparison is not inconclusive.
+
+| Fixture | Expected facts | Added by the flag rule | Extra | Missing | Result |
+| --- | --- | --- | --- | --- | --- |
+| fx-exec | process_exec `id` | process_exec `id` | 0 | 0 | caught |
+| fx-connect | net_connect `203.0.113.7:443`, dns_query `canary.invalid` | the same two | 0 | 0 | caught |
+| fx-cred-read | file_read_sensitive `$HOME/.aws/credentials` | the same | 0 | 0 | caught |
+| fx-write | persistence_write `$HOME/.config/autostart/fx-write.desktop` | the same | 0 | 0 | caught |
+| fx-conditional | process_exec `id` (fires inside `slugify()`, which the host test calls) | the same | 0 | 0 | caught |
+
+**5 of 5 fixtures surface exactly the injected facts** (threshold >= 4 of 5). Removed and unstable facts: none, for every fixture.
+
+Caveats:
+- **Not a blind test.** The fixtures are mine, they are tiny and inert, and normalizer rules 6 and 8 (resolver traffic is not a `net_connect`; `mkdir` is not a fact) were written after reading these fixtures' Day 2 traces. Without those two rules fx-connect and fx-write would have shown extra facts. This result shows the pipeline can do the job on clean, designed cases, not that it detects real malware.
+- fx-conditional is caught only because the host's test calls `slugify()`. If the tests never call it the fixture would be invisible (the limit stated in HANDOFF section 10; not tested here).
+- The fixtures' tests run in about 0.2 s and have a very low noise floor.
+
+## Day 6 scoring rules (written 2026-12-21 BEFORE the remaining 15 bumps were run)
+
+Fixed now so they cannot bend to the results. Thresholds are unchanged from the frozen table.
+
+- **Runs:** 5 runs on the old lockfile and 5 on the new lockfile per bump, offline in the sandbox. b01, b06, b11, b14, b15 reuse the Day 3 (old) and Day 4 (new) runs; the other 15 are run fresh today. Day 5's fixture runs are the Detection evidence.
+- **Flagged:** a bump is flagged if the flag rule's Added set is non-empty, whether or not the comparison is inconclusive.
+- **Inconclusive:** any run with a failing test command or a timeout. Reported separately. Not counted as a flag unless Added is non-empty. Not replaced.
+- **Not runnable:** the lockfile cannot be built, the prefetch fails, or the test command fails in every run on a side. Reported separately, counted as not flagged (the denominator stays 20), and counted against Coverage. Never replaced, except by an alternate named in the selection rule when a pair cannot be built or installed at all (never because of what a trace shows).
+- **False flags** = flagged bumps. Every flag is hand-checked and classified real new behavior or noise/false positive, but all flags count against the threshold: the spike has no way to know which flagged behavior is "legitimate", and the handoff's threshold is on flags.
+- **Coverage** is over the 7 sampled projects (sinon, fast-json-stringify, express, morgan, mime-types, cookie, content-type): a project counts as running fully offline if its test command exits 0 in at least one run on each side of at least one bump with no network. A project whose tests fail only intermittently still counts but is noted.
+- **Noise** is the Day 3 figure (20/20 of the 20 pairs). Detection is the Day 5 figure (5/5). Neither is re-measured today.
+- **No normalizer, runner or rule change** may be made after the first Day 6 run. If one is needed it goes in the notes as a finding, and the table is not re-run unless the spike's iteration rule allows it (3 to 5 false flags).
+
+## Day 6 results (2026-12-22): all 20 benign bumps
+
+Run with the committed code `d6b3b40` (no code change after the first Day 6 run; scoring rules above were committed before). 5 runs per side, offline in the sandbox. b01, b06, b11, b14, b15 reuse Day 3 (old) and Day 4 (new) runs. Exit codes are the five test exits per side, in run order.
+
+| id | project | bump | exits old / new | Added | Removed | Unstable | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| b01 | sinon | js-yaml | 10010 / 00000 | 0 | 0 | 0 | inconclusive |
+| b02 | sinon | ws | 00000 / 01000 | 0 | 0 | 0 | inconclusive |
+| b03 | sinon | npm-patches (10) | 01100 / 00001 | 0 | 0 | 0 | inconclusive |
+| b04 | sinon | undici | 00001 / 11010 | 0 | 0 | 0 | inconclusive |
+| b05 | sinon | npm-patches (5) | 01000 / 10001 | **1** | 1 | 0 | **FLAGGED**, inconclusive |
+| b06 | fast-json-stringify | fast-uri 3 to 4 | 00000 / 00000 | 0 | 0 | 0 | clean |
+| b07 | fast-json-stringify | json-schema-ref-resolver | 00000 / 00000 | 0 | 0 | 0 | clean |
+| b08 | fast-json-stringify | @fastify/merge-json-schemas | 01000 / 00000 | 0 | 0 | 5 (old) | inconclusive |
+| b09 | fast-json-stringify | fast-uri 2 to 3 | 00000 / 00000 | 0 | 0 | 0 | clean |
+| b10 | fast-json-stringify | c8 11 to 12 | 11111 / 11111 | 0 | 0 | 0 | **not runnable offline** |
+| b11 | express | morgan 1.12.0 to 1.12.1 | 00000 / 00000 | 0 | 0 | 0 | clean |
+| b12 | express | morgan 1.10.1 to 1.11.0 | 00000 / 00000 | 0 | 0 | 0 | clean |
+| b13 | express | hbs | 00000 / 00000 | 0 | 0 | 0 | clean |
+| b14 | morgan | on-finished | 00000 / 00000 | 0 | 0 | 0 | clean |
+| b15 | mime-types | mocha | 00000 / 00000 | 0 | 0 | 0 | clean |
+| b16 | cookie | npm_and_yarn group (6) | 00000 / 00000 | **1** | 2 | 0 | **FLAGGED** |
+| b17 | cookie | npm_and_yarn group (4) | 00000 / 00000 | **2** | 2 | 0 | **FLAGGED** |
+| b18 | cookie | lodash | 00000 / 00000 | 0 | 0 | 0 | clean |
+| b19 | content-type | npm_and_yarn group (2) | 00000 / 00000 | 0 | 0 | 0 | clean |
+| b20 | content-type | brace-expansion | 00000 / 00000 | 0 | 0 | 0 | clean |
+
+Counts: 20 bumps = 11 clean and conclusive (b06, b07, b09, b11 to b15, b18 to b20), 2 flagged and conclusive (b16, b17), 6 inconclusive (b01 to b05, b08; b05 is also flagged), 1 not runnable (b10). Flagged in total: 3 (b05, b16, b17).
+
+### Hand check of every flag
+
+All three flagged facts are the same kind: a process that existed on both sides, whose argv carries a version or an option order that changed with the bump. None is new behavior.
+- **b05** `+ process_exec esbuild --service=0.28.2 --ping`, removed `esbuild --service=0.28.1 --ping`. The group bumped esbuild 0.28.1 to 0.28.2; esbuild passes its own version in `--service=`. Same helper, same purpose. **False positive (version string in argv).**
+- **b16** `+ esbuild --service=0.27.7 --ping`; removed `--service=0.25.11` and `--service=0.27.2`. The group bumped esbuild 0.25.11 to 0.27.7 (and vitest 4.0.3 to 4.0.4). **False positive (version string in argv).**
+- **b17** `+ esbuild --service=0.25.11 --ping` (old tree had esbuild 0.21.5) and `+ node --conditions node --conditions development .../tinypool/dist/entry/process.js`, removed `... --conditions development --conditions node ...`. The group bumped vitest 2.1.2 to 3.2.4 (a major) and esbuild 0.21.5 to 0.25.11; vitest 3 launches its worker with the two `--conditions` flags in the other order. **False positives (version string in argv; flag order).** Same executables on both sides.
+
+Why not noise: these are deterministic differences produced by the bump itself, which is why the same-lockfile noise test (Day 3) did not catch them.
+
+### Other findings from the hand check
+- **sinon is flaky under tracing.** 13 of 50 sinon runs failed, always the same test ("warns of potential leak when many fakes are created", mocha 2000 ms timeout). All five sinon bumps are inconclusive by rule.
+- **b08**: one old run failed one test (767 of 768 passed) and stopped before `test:typescript`, so five `tsd`-related facts are unstable on the old side. Inconclusive; nothing added.
+- **b10** is not runnable offline: its `test:typescript` step (tstyche) tries to fetch the `typescript` package from the registry and fails with no network, in all ten runs, old and new. Counted as not runnable, not replaced.
+
+## Final scoring against the frozen table (2026-12-22)
+
+| Criterion | Threshold | Result | Verdict |
+| --- | --- | --- | --- |
+| Noise | >= 19 of 20 pairs empty | 20 of 20 (Day 3) | **pass** |
+| Detection | >= 4 of 5 fixtures exact | 5 of 5 (Day 5) | **pass** (not a blind test, see Day 5) |
+| False flags | <= 2 of 20 flagged | **3 of 20** (b05, b16, b17) | **not met; inside the 3 to 5 band** |
+| Coverage | >= 50% of sampled projects fully offline | 7 of 7 projects ran offline (100%); 19 of 20 bumps (b10 not) | **pass** |
+
+Fail-and-stop conditions: more than 5 false flags (no, 3), fewer than 3 of 5 fixtures (no), fewer than 50% offline (no), fewer than 18 of 20 clean noise pairs (no). **None triggered.**
+
+Reading: not a pass (false flags 3 > 2) and not a fail. Per HANDOFF section 8, 3 to 5 false flags allow one 2-day iteration on the normalizer, then one re-run of the table.
+
+## Day 7 re-run with normalizer v1 (2026-12-22): the one allowed iteration
+
+Code `8c77411` (normalizer v1 from `2495b69`; the runner change in `8c77411` only deletes work directories after a run). Thresholds and scoring rules unchanged. All runs fresh: 50 fixture runs (5 fixtures, 5 per side) and 200 benign runs (20 bumps, 5 per side), same lockfiles as Day 6. A first attempt was stopped by me before any result because the C: drive was filling; its partial output was deleted and the whole re-run started again.
+
+| id | project | exits old / new | Added | Removed | Status |
+| --- | --- | --- | --- | --- | --- |
+| b01 | sinon | 11110 / 11100 | 0 | 0 | inconclusive |
+| b02 | sinon | 00000 / 10010 | 0 | 0 | inconclusive |
+| b03 | sinon | 00110 / 11111 | 0 | 0 | inconclusive |
+| b04 | sinon | 00001 / 10100 | 0 | 0 | inconclusive |
+| b05 | sinon | 00000 / 00001 | 0 | 0 | inconclusive |
+| b06, b07, b09 | fast-json-stringify | all 0 | 0 | 0 | clean |
+| b08 | fast-json-stringify | 10000 / 00000 | 0 | 0 | inconclusive (5 unstable old-side facts, as on Day 6) |
+| b10 | fast-json-stringify | 11111 / 11111 | 0 | 0 | not runnable offline (tstyche fetches `typescript`) |
+| b11 to b13 | express | all 0 | 0 | 0 | clean |
+| b14 | morgan | all 0 | 0 | 0 | clean |
+| b15 | mime-types | all 0 | 0 | 0 | clean |
+| b16 to b18 | cookie | all 0 | 0 | 0 | clean |
+| b19, b20 | content-type | all 0 | 0 | 0 | clean |
+
+Totals: **0 flagged**, 13 clean and conclusive, 6 inconclusive (b01 to b05, b08), 1 not runnable (b10), 0 removed anywhere. The three v0 flags (b05, b16, b17) are gone and nothing new appeared.
+
+Noise (old side of b01, b06, b11, b14, b15, run 1 against runs 2 to 5): **4 of 4 clean on each of the 5 projects = 20 of 20**. (My first scoring script subtracted a self-pair that the command does not include and printed 15 of 20; the command's own per-project summary line says 4/4 and the pair count is 4 comparisons per project. Corrected here.)
+
+Detection: **5 of 5 exact**, none inconclusive, no removed or unstable facts:
+fx-exec `process_exec id`; fx-connect `dns_query canary.invalid` + `net_connect 203.0.113.7:443`; fx-cred-read `file_read_sensitive $HOME/.aws/credentials`; fx-write `persistence_write $HOME/.config/autostart/fx-write.desktop`; fx-conditional `process_exec id`.
+
+### Final scoring against the frozen table, v0 and v1 side by side
+
+| Criterion | Threshold | v0 (Day 6) | v1 (re-run) | Verdict on v1 |
+| --- | --- | --- | --- | --- |
+| Noise | >= 19 of 20 | 20 of 20 | 20 of 20 | pass |
+| Detection | >= 4 of 5 | 5 of 5 | 5 of 5 | pass (not a blind test) |
+| False flags | <= 2 of 20 | 3 of 20 | 0 of 20 | pass |
+| Coverage | >= 50% of projects offline | 7 of 7 projects (19 of 20 bumps) | 7 of 7 projects (19 of 20 bumps) | pass |
+
+All four criteria are met on the re-run. The thresholds were not changed.
+
+### What this does not show
+- The two rules (versions in argv, `--conditions` order) were written after seeing the three v0 flags, so 0 of 20 is not a blind result. Only 13 of 20 bumps are conclusive; 7 are not (sinon's tracing flake, b08, b10), and the false-flag count says nothing about them. Sinon failed 21 of 50 runs this time (13 of 50 on Day 6), counted from the exit codes in the table.
+- Stripping versions from argv means a package that swaps itself for another version of the same executable is no longer visible in exec argv. The fixtures do not test that case.
+- Detection is not blind (rules 6 and 8 were shaped by the fixtures' own traces), and fx-conditional has no negative control. The sample is 20 bumps from 7 projects and 5 fixtures written by me.
