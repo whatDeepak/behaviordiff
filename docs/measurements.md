@@ -149,3 +149,16 @@ Caveats:
 - **Not a blind test.** The fixtures are mine, they are tiny and inert, and normalizer rules 6 and 8 (resolver traffic is not a `net_connect`; `mkdir` is not a fact) were written after reading these fixtures' Day 2 traces. Without those two rules fx-connect and fx-write would have shown extra facts. This result shows the pipeline can do the job on clean, designed cases, not that it detects real malware.
 - fx-conditional is caught only because the host's test calls `slugify()`. If the tests never call it the fixture would be invisible (the limit stated in HANDOFF section 10; not tested here).
 - The fixtures' tests run in about 0.2 s and have a very low noise floor.
+
+## Day 6 scoring rules (written 2026-12-21 BEFORE the remaining 15 bumps were run)
+
+Fixed now so they cannot bend to the results. Thresholds are unchanged from the frozen table.
+
+- **Runs:** 5 runs on the old lockfile and 5 on the new lockfile per bump, offline in the sandbox. b01, b06, b11, b14, b15 reuse the Day 3 (old) and Day 4 (new) runs; the other 15 are run fresh today. Day 5's fixture runs are the Detection evidence.
+- **Flagged:** a bump is flagged if the flag rule's Added set is non-empty, whether or not the comparison is inconclusive.
+- **Inconclusive:** any run with a failing test command or a timeout. Reported separately. Not counted as a flag unless Added is non-empty. Not replaced.
+- **Not runnable:** the lockfile cannot be built, the prefetch fails, or the test command fails in every run on a side. Reported separately, counted as not flagged (the denominator stays 20), and counted against Coverage. Never replaced, except by an alternate named in the selection rule when a pair cannot be built or installed at all (never because of what a trace shows).
+- **False flags** = flagged bumps. Every flag is hand-checked and classified real new behavior or noise/false positive, but all flags count against the threshold: the spike has no way to know which flagged behavior is "legitimate", and the handoff's threshold is on flags.
+- **Coverage** is over the 7 sampled projects (sinon, fast-json-stringify, express, morgan, mime-types, cookie, content-type): a project counts as running fully offline if its test command exits 0 in at least one run on each side of at least one bump with no network. A project whose tests fail only intermittently still counts but is noted.
+- **Noise** is the Day 3 figure (20/20 of the 20 pairs). Detection is the Day 5 figure (5/5). Neither is re-measured today.
+- **No normalizer, runner or rule change** may be made after the first Day 6 run. If one is needed it goes in the notes as a finding, and the table is not re-run unless the spike's iteration rule allows it (3 to 5 false flags).
