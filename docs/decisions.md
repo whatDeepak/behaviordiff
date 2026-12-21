@@ -85,3 +85,9 @@ The extractor works on a strace trace. Facts are sets, so order, PIDs, thread id
 Not done from the HANDOFF list: `node_modules` path hashes (no case seen); timestamps (strace runs without `-t`).
 
 Toolchain: runs now go to `~/bdiff-runs` (outside the repo) because `go test ./...` walked into `node_modules` Go files inside the repo. npm cache is shared per project in `~/bdiff-work/cache-<id>`. Benign project trees are prepared by `scripts/prepare-bump.sh` (git archive; generated lockfiles use a clean HOME so no user npm credentials reach the registry).
+
+## 2026-12-21 Day 4: flag rule and inconclusive runs
+
+- `behaviordiff delta -old D1,.. -new D1,..` implements the flag rule in `internal/facts/delta.go` (`Compare`): **Added** = in every new run and in no old run. A fact that is in every new run but in some (not all) old runs is *not* added; it is listed as `UnstableOld`. A fact in only some new runs is `UnstableNew`, never flagged. `Removed` is informational.
+- A comparison is **inconclusive** if any run in either set had a failing test command or timed out (from `meta.json`). The delta is still printed. Truncated-trace detection is not implemented yet (only exit code and timeout).
+- The Day 3 old-side runs were reused as the Day 4 baseline instead of re-running them.

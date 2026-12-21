@@ -32,3 +32,11 @@
 - Caveats worth reading: sinon failed 2 of 5 runs (a 2000 ms mocha timeout, likely strace overhead); one extra rule (setup phase) was added after hand-checking the fact list, and the pairs were recomputed on the same traces with the same result; rules 6 and 8 were shaped by the fixture traces.
 - Answered a Day 2 open question: tests that start loopback servers (express, morgan) run fine in the sandbox.
 - Not done: npm 12 runs; the other two projects (cookie, content-type); paired old/new runs (Day 4).
+
+## Day 4 (2026-12-21)
+
+- `behaviordiff delta` (flag rule, inconclusive on failing or timed-out runs) with unit tests.
+- Prepared the new side of b01, b06, b11, b14, b15 (4 generated lockfiles, one registry call each) and ran 5 sandboxed traced runs each (25 runs, all exit 0).
+- Check met: every delta classified. There were none: 0 added, 0 removed, 0 unstable on all five. Hand check confirmed the new versions were installed and, for four of five bumps, that the tests loaded the bumped package. b01 (js-yaml) is never loaded by the tests, and is inconclusive because of the old-side sinon flake. 0 false flags of 5.
+- Honest limit: this day could only show false flags. No bump here added behavior, so it says nothing about detection (Day 5).
+- Still open: truncated-trace detection; npm 12; cookie and content-type.

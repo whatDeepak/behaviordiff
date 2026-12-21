@@ -29,3 +29,10 @@ func TestRunRequiresFlags(t *testing.T) {
 		t.Fatalf("code=%d err=%q", code, e.String())
 	}
 }
+
+func TestDeltaRequiresBothSides(t *testing.T) {
+	var o, e bytes.Buffer
+	if code := run([]string{"delta", "-old", "a"}, &o, &e); code != 2 {
+		t.Fatalf("code=%d", code)
+	}
+}

@@ -105,3 +105,28 @@ Caveats, stated up front:
 - Hand check: I listed every fact of b11 and b01 r1. Besides the process tree of npm/mocha/node and the `~/.npmrc` read by npm itself, the only other facts were the sandbox launcher's own mount writes (23 `/newroot/...` paths), which led to the setup-phase rule.
 
 Coverage so far: 5 of 5 sampled projects ran their tests fully offline in the sandbox (0 failed to start). The Coverage criterion (>= 50% of sampled projects) is measured on Day 6 over all projects; the 2 not yet run are cookie and content-type.
+
+## Paired old/new runs, Day 4 (2026-12-21)
+
+Method: 5 benign bumps, one per project (the first in each project's list): b01, b06, b11, b14, b15. Old side = the five Day 3 runs on the old lockfile, reused as the baseline (same trees, nothing changed since). New side = five fresh runs on the new lockfile, prepared the same way (`scripts/prepare-bump.sh ... new`). `behaviordiff delta` applies the flag rule: reported only if in every new run and in no old run. Facts also listed if unstable (some but not all runs).
+
+| Bump | Change | New lockfile vs old | Bump exercised by the tests? | Test exits (old / new) | Added | Removed | Unstable |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| b01 sinon | js-yaml 4.2.0 to 4.3.0 (dev) | only js-yaml changes | **no**: js-yaml files are never opened in the trace, old or new | old 1,0,0,1,0 / new all 0 | 0 | 0 | 0 |
+| b06 fast-json-stringify | fast-uri 3.1.2 to 4.0.0 (prod, major) | fast-uri 4.0.0 top level, 3.1.2 still nested under ajv | yes: 283 vs 278 opens of fast-uri files | all 0 | 0 | 0 | 0 |
+| b11 express | morgan 1.12.0 to 1.12.1 (dev) | only morgan changes | yes: 13 opens | all 0 | 0 | 0 | 0 |
+| b14 morgan | on-finished 2.3.0 to 2.4.1 (prod) | only on-finished changes | yes: 2 opens | all 0 | 0 | 0 | 0 |
+| b15 mime-types | mocha 10.2.0 to 10.8.2 (dev, test runner) | mocha plus transitive (ansi-colors, chokidar, diff, glob 7 to 8, ...) | yes: 93 vs 83 opens | all 0 | 0 | 0 | 0 |
+
+Raw fact-set sizes (run 1, old vs new) are identical for all five: 13/13, 72/72, 7/7, 7/7, 6/6.
+
+### Hand check and classification
+
+There were no deltas to classify: **0 flagged facts, 0 removed, 0 unstable across the 5 bumps.** What I checked by hand instead, so that "empty" is not taken on trust:
+- The new runs really used the new versions (read `node_modules/<pkg>/package.json` in each run's workspace): all five show the new version installed.
+- Whether the tests touched the bumped package at all (opens in the trace). Four of five did. **b01 did not**, so its empty result says nothing about the bump; it is a true negative that could not have been a positive.
+- b01 is **inconclusive** by the tool's own rule because two of its old runs failed (the Day 3 timeout flake); its new runs all passed.
+
+Classification: b06, b11, b14, b15 = benign, correctly empty. b01 = benign but unexercised and inconclusive. **False flags so far: 0 of 5.** This is the first 5 of the 20 benign bumps; the false-flag criterion (<= 2 of 20) is measured on Day 6.
+
+Limits to keep in mind: all five are bumps that add no new behavior, so this run could only show a false flag, never a detection; the normalizer ignores `/tmp` and `~/.npm` writes; the old baseline is the same set of runs used for the Day 3 noise floor, so the two measurements are not independent.
