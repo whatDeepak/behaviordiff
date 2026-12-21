@@ -4,7 +4,7 @@
 
 Searches run 2026-12-21 (web search excerpts plus one page read). Anything not fully read is marked.
 
-| Tool | What it does | Overlap with Behaviordiff-RT |
+| Tool | What it does | Overlap with behaviordiff |
 | --- | --- | --- |
 | kojuto (RalianENG/kojuto, Go, MIT, v0.5.0, 2026-04-05) | Scans one npm/PyPI package in a Docker sandbox; probes: eBPF or strace | No paired old/new, no project tests (excerpt only) |
 | ossf/package-analysis, SafeDep, Socket, StepSecurity | As in HANDOFF section 3 | Not re-verified today. Socket (static capability alerts on updates) and StepSecurity (PR checks: compromised updates, cooldown) show no differential execution in today's excerpts |

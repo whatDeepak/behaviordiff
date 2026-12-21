@@ -1,4 +1,4 @@
-# Behaviordiff-RT
+# behaviordiff
 
 Run a project's own tests under the old lockfile and the new lockfile, in a sandbox, and report only the behaviors the dependency bump **added**. Go, one binary, Linux only (developed on WSL2).
 
