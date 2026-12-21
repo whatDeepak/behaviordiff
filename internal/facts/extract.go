@@ -180,8 +180,8 @@ func Extract(events []Event, o Options) []Fact {
 			armed = true
 			v := path.Base(q[0])
 			if len(q) > 2 { // q[0] is the path, q[1] is argv0
-				for _, a := range q[2:] {
-					v += " " + Norm(a)
+				for _, a := range NormArgs(q[2:]) {
+					v += " " + a
 				}
 			}
 			add(ProcessExec, v)

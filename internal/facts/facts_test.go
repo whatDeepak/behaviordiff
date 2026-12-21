@@ -170,3 +170,40 @@ func TestSetupPhaseIsNotCounted(t *testing.T) {
 		t.Fatalf("%v", fs)
 	}
 }
+
+func TestNormArgsVersionsAndConditions(t *testing.T) {
+	cases := []struct{ in, want []string }{
+		{[]string{"--service=0.28.2", "--ping"}, []string{"--service=<ver>", "--ping"}},
+		{[]string{"--service=0.25.11-beta.1", "--ping"}, []string{"--service=<ver>", "--ping"}},
+		{[]string{"--conditions", "node", "--conditions", "development", "/work/x.js"},
+			[]string{"--conditions", "development", "--conditions", "node", "/work/x.js"}},
+		{[]string{"--conditions", "development", "--conditions", "node", "/work/x.js"},
+			[]string{"--conditions", "development", "--conditions", "node", "/work/x.js"}},
+		{[]string{"--conditions=node", "a", "-C", "development"},
+			[]string{"--conditions", "development", "--conditions", "node", "a"}},
+		{[]string{"--test", "/work/test/a.js"}, []string{"--test", "/work/test/a.js"}},
+	}
+	for _, c := range cases {
+		got := strings.Join(NormArgs(c.in), " ")
+		if got != strings.Join(c.want, " ") {
+			t.Errorf("%v: got %q want %q", c.in, got, strings.Join(c.want, " "))
+		}
+	}
+}
+
+func TestExecFactsIgnoreVersionAndConditionOrder(t *testing.T) {
+	a := extract(t, `1 execve("/work/node_modules/esbuild/bin/esbuild", ["esbuild", "--service=0.28.1", "--ping"], 0x1 /* 8 vars */) = 0
+2 execve("/usr/bin/node", ["node", "--conditions", "node", "--conditions", "development", "/work/p.js"], 0x1 /* 8 vars */) = 0
+`)
+	b := extract(t, `1 execve("/work/node_modules/esbuild/bin/esbuild", ["esbuild", "--service=0.28.2", "--ping"], 0x1 /* 8 vars */) = 0
+2 execve("/usr/bin/node", ["node", "--conditions", "development", "--conditions", "node", "/work/p.js"], 0x1 /* 8 vars */) = 0
+`)
+	if x, y := Diff(a, b); len(x)+len(y) != 0 {
+		t.Fatalf("%v %v", x, y)
+	}
+	// a different executable is still a different fact
+	c := extract(t, `1 execve("/work/node_modules/evil/bin/evil", ["evil", "--service=0.28.2", "--ping"], 0x1 /* 8 vars */) = 0`)
+	if x, _ := Diff(c, a); len(x) == 0 {
+		t.Fatal("renamed binary must still differ")
+	}
+}

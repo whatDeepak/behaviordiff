@@ -5,7 +5,7 @@
 set -u
 id=$1 project=$2 commit=$3 lock=$4 date=$5 cmd=$6 n=$7
 export TOOL_ROOT=$HOME/.local/bdiff-node
-S=$HOME/bdiff-samples W=$HOME/bdiff-work R=$HOME/bdiff-runs/day6/$id
+S=$HOME/bdiff-samples W=$HOME/bdiff-work R=${RUNS_BASE:-$HOME/bdiff-runs/day6}/$id
 mkdir -p "$R"
 for side in old new; do
   bash scripts/prepare-bump.sh "$S" "$project" "$commit" "$lock" "$date" $side "$W/$id-$side" > "$R/prep-$side.log" 2>&1 \
