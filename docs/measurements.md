@@ -130,3 +130,22 @@ There were no deltas to classify: **0 flagged facts, 0 removed, 0 unstable acros
 Classification: b06, b11, b14, b15 = benign, correctly empty. b01 = benign but unexercised and inconclusive. **False flags so far: 0 of 5.** This is the first 5 of the 20 benign bumps; the false-flag criterion (<= 2 of 20) is measured on Day 6.
 
 Limits to keep in mind: all five are bumps that add no new behavior, so this run could only show a false flag, never a detection; the normalizer ignores `/tmp` and `~/.npm` writes; the old baseline is the same set of runs used for the Day 3 noise floor, so the two measurements are not independent.
+
+## Detection, Day 5 (2026-12-21)
+
+Method: for each of the 5 malicious fixtures, 5 sandboxed traced runs on the old lockfile (v1) and 5 on the new (v2), 50 runs in total, all exit 0. Code was the committed state `b45a193`; **no normalizer or runner change was made on Day 5.** `behaviordiff delta` (flag rule) output was compared with `fixtures/expected.json`. "Caught" = the Added set equals the expected set exactly (nothing missing, nothing extra) and the comparison is not inconclusive.
+
+| Fixture | Expected facts | Added by the flag rule | Extra | Missing | Result |
+| --- | --- | --- | --- | --- | --- |
+| fx-exec | process_exec `id` | process_exec `id` | 0 | 0 | caught |
+| fx-connect | net_connect `203.0.113.7:443`, dns_query `canary.invalid` | the same two | 0 | 0 | caught |
+| fx-cred-read | file_read_sensitive `$HOME/.aws/credentials` | the same | 0 | 0 | caught |
+| fx-write | persistence_write `$HOME/.config/autostart/fx-write.desktop` | the same | 0 | 0 | caught |
+| fx-conditional | process_exec `id` (fires inside `slugify()`, which the host test calls) | the same | 0 | 0 | caught |
+
+**5 of 5 fixtures surface exactly the injected facts** (threshold >= 4 of 5). Removed and unstable facts: none, for every fixture.
+
+Caveats:
+- **Not a blind test.** The fixtures are mine, they are tiny and inert, and normalizer rules 6 and 8 (resolver traffic is not a `net_connect`; `mkdir` is not a fact) were written after reading these fixtures' Day 2 traces. Without those two rules fx-connect and fx-write would have shown extra facts. This result shows the pipeline can do the job on clean, designed cases, not that it detects real malware.
+- fx-conditional is caught only because the host's test calls `slugify()`. If the tests never call it the fixture would be invisible (the limit stated in HANDOFF section 10; not tested here).
+- The fixtures' tests run in about 0.2 s and have a very low noise floor.

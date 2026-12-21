@@ -40,3 +40,10 @@
 - Check met: every delta classified. There were none: 0 added, 0 removed, 0 unstable on all five. Hand check confirmed the new versions were installed and, for four of five bumps, that the tests loaded the bumped package. b01 (js-yaml) is never loaded by the tests, and is inconclusive because of the old-side sinon flake. 0 false flags of 5.
 - Honest limit: this day could only show false flags. No bump here added behavior, so it says nothing about detection (Day 5).
 - Still open: truncated-trace detection; npm 12; cookie and content-type.
+
+## Day 5 (2026-12-21)
+
+- Ran the 5 malicious fixtures through the pipeline: 5 old + 5 new traced sandbox runs each (50 runs, all exit 0), then the flag rule. Code unchanged from Day 4 (`b45a193`).
+- Check met: detections recorded. **5/5 fixtures surface exactly the injected facts** (threshold >= 4/5). No extras, no misses, no inconclusive.
+- Caveat in measurements.md: not a blind test, because two normalizer rules were shaped by reading these fixtures' traces.
+- Not done: a negative control (host tests that never call the conditional function), npm 12, truncated-trace detection.
