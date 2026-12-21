@@ -91,3 +91,20 @@ Toolchain: runs now go to `~/bdiff-runs` (outside the repo) because `go test ./.
 - `behaviordiff delta -old D1,.. -new D1,..` implements the flag rule in `internal/facts/delta.go` (`Compare`): **Added** = in every new run and in no old run. A fact that is in every new run but in some (not all) old runs is *not* added; it is listed as `UnstableOld`. A fact in only some new runs is `UnstableNew`, never flagged. `Removed` is informational.
 - A comparison is **inconclusive** if any run in either set had a failing test command or timed out (from `meta.json`). The delta is still printed. Truncated-trace detection is not implemented yet (only exit code and timeout).
 - The Day 3 old-side runs were reused as the Day 4 baseline instead of re-running them.
+
+## 2026-12-22 Day 7: decision
+
+**The spike has NOT passed, and it has not failed.** Three of four criteria are met (noise 20/20, detection 5/5, coverage 7/7 projects). False flags are 3 of 20, one over the pass limit of 2 and inside the 3 to 5 band. No stop condition fired. Per HANDOFF section 8 the allowed next step is one 2-day normalizer iteration followed by one re-run of the table. No README or demo is written (those are only for a pass). Nothing is built beyond the spike.
+
+Evidence: docs/measurements.md ("Day 6 results", "Final scoring").
+
+What the three flags are: the same helper process with a changed argument. `esbuild --service=<its own version> --ping` (all three flags) and, in b17, two `--conditions` flags that vitest 3 passes in a different order. Not new behavior. This is a normalization gap, which is what the iteration allowance is for, but note the risk below.
+
+**Proposed iteration (not started, awaiting the user's go-ahead):**
+1. Replace semver strings inside exec argv with `<ver>` (`--service=0.28.2` becomes `--service=<ver>`).
+2. Sort repeated `--conditions` flags before comparing.
+3. Re-run the whole table once, with fresh runs, with the thresholds untouched, and report both the v0 result above and the new one.
+
+Risks of the iteration, to weigh before approving: (a) the two rules are fitted to the three flags I just saw, so a passing re-run is weaker evidence than a first pass; (b) hiding versions in argv would also hide a package that is swapped for a different version of itself, which is a loss of signal; (c) a larger problem is not addressed by it: 7 of 20 bumps are inconclusive, mostly sinon's tracing flake (13 of 50 runs failed), so the false-flag count rests on 13 conclusive bumps; (d) b10 is not runnable offline because a test step fetches `typescript` from the registry. The real false-flag exposure is probably higher than 3 of 20 once the inconclusive bumps are made conclusive.
+
+Open items regardless of the iteration: npm 12 has not been run (only npm 11); truncated-trace detection is not implemented; Detection is not a blind test.

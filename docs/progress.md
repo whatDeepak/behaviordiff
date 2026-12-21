@@ -47,3 +47,10 @@
 - Check met: detections recorded. **5/5 fixtures surface exactly the injected facts** (threshold >= 4/5). No extras, no misses, no inconclusive.
 - Caveat in measurements.md: not a blind test, because two normalizer rules were shaped by reading these fixtures' traces.
 - Not done: a negative control (host tests that never call the conditional function), npm 12, truncated-trace detection.
+
+## Day 6 and Day 7 (2026-12-22)
+
+- Day 6: ran the 15 remaining benign bumps (150 runs, scoring rules committed first in `d6b3b40`, no code change during the run). All 20 scored; table in measurements.md. 3 flagged (b05, b16, b17), 7 inconclusive, 1 not runnable offline (b10).
+- Hand-checked every flag: all three are the same helper process with a version string or flag order that changed with the bump (esbuild `--service=<version>`, vitest `--conditions` order). None is new behavior.
+- Day 7: scored against the frozen thresholds. Noise 20/20 pass, detection 5/5 pass, coverage 7/7 projects pass, false flags 3/20 (limit 2) not met. In the 3 to 5 band: one normalizer iteration is allowed, then one table re-run. Decision written in decisions.md. No README or demo (spike not passed).
+- Waiting on the user: whether to spend the iteration.

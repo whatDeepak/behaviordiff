@@ -162,3 +162,59 @@ Fixed now so they cannot bend to the results. Thresholds are unchanged from the 
 - **Coverage** is over the 7 sampled projects (sinon, fast-json-stringify, express, morgan, mime-types, cookie, content-type): a project counts as running fully offline if its test command exits 0 in at least one run on each side of at least one bump with no network. A project whose tests fail only intermittently still counts but is noted.
 - **Noise** is the Day 3 figure (20/20 of the 20 pairs). Detection is the Day 5 figure (5/5). Neither is re-measured today.
 - **No normalizer, runner or rule change** may be made after the first Day 6 run. If one is needed it goes in the notes as a finding, and the table is not re-run unless the spike's iteration rule allows it (3 to 5 false flags).
+
+## Day 6 results (2026-12-22): all 20 benign bumps
+
+Run with the committed code `d6b3b40` (no code change after the first Day 6 run; scoring rules above were committed before). 5 runs per side, offline in the sandbox. b01, b06, b11, b14, b15 reuse Day 3 (old) and Day 4 (new) runs. Exit codes are the five test exits per side, in run order.
+
+| id | project | bump | exits old / new | Added | Removed | Unstable | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| b01 | sinon | js-yaml | 10010 / 00000 | 0 | 0 | 0 | inconclusive |
+| b02 | sinon | ws | 00000 / 01000 | 0 | 0 | 0 | inconclusive |
+| b03 | sinon | npm-patches (10) | 01100 / 00001 | 0 | 0 | 0 | inconclusive |
+| b04 | sinon | undici | 00001 / 11010 | 0 | 0 | 0 | inconclusive |
+| b05 | sinon | npm-patches (5) | 01000 / 10001 | **1** | 1 | 0 | **FLAGGED**, inconclusive |
+| b06 | fast-json-stringify | fast-uri 3 to 4 | 00000 / 00000 | 0 | 0 | 0 | clean |
+| b07 | fast-json-stringify | json-schema-ref-resolver | 00000 / 00000 | 0 | 0 | 0 | clean |
+| b08 | fast-json-stringify | @fastify/merge-json-schemas | 01000 / 00000 | 0 | 0 | 5 (old) | inconclusive |
+| b09 | fast-json-stringify | fast-uri 2 to 3 | 00000 / 00000 | 0 | 0 | 0 | clean |
+| b10 | fast-json-stringify | c8 11 to 12 | 11111 / 11111 | 0 | 0 | 0 | **not runnable offline** |
+| b11 | express | morgan 1.12.0 to 1.12.1 | 00000 / 00000 | 0 | 0 | 0 | clean |
+| b12 | express | morgan 1.10.1 to 1.11.0 | 00000 / 00000 | 0 | 0 | 0 | clean |
+| b13 | express | hbs | 00000 / 00000 | 0 | 0 | 0 | clean |
+| b14 | morgan | on-finished | 00000 / 00000 | 0 | 0 | 0 | clean |
+| b15 | mime-types | mocha | 00000 / 00000 | 0 | 0 | 0 | clean |
+| b16 | cookie | npm_and_yarn group (6) | 00000 / 00000 | **1** | 2 | 0 | **FLAGGED** |
+| b17 | cookie | npm_and_yarn group (4) | 00000 / 00000 | **2** | 2 | 0 | **FLAGGED** |
+| b18 | cookie | lodash | 00000 / 00000 | 0 | 0 | 0 | clean |
+| b19 | content-type | npm_and_yarn group (2) | 00000 / 00000 | 0 | 0 | 0 | clean |
+| b20 | content-type | brace-expansion | 00000 / 00000 | 0 | 0 | 0 | clean |
+
+Counts: 20 bumps = 11 clean and conclusive (b06, b07, b09, b11 to b15, b18 to b20), 2 flagged and conclusive (b16, b17), 6 inconclusive (b01 to b05, b08; b05 is also flagged), 1 not runnable (b10). Flagged in total: 3 (b05, b16, b17).
+
+### Hand check of every flag
+
+All three flagged facts are the same kind: a process that existed on both sides, whose argv carries a version or an option order that changed with the bump. None is new behavior.
+- **b05** `+ process_exec esbuild --service=0.28.2 --ping`, removed `esbuild --service=0.28.1 --ping`. The group bumped esbuild 0.28.1 to 0.28.2; esbuild passes its own version in `--service=`. Same helper, same purpose. **False positive (version string in argv).**
+- **b16** `+ esbuild --service=0.27.7 --ping`; removed `--service=0.25.11` and `--service=0.27.2`. The group bumped esbuild 0.25.11 to 0.27.7 (and vitest 4.0.3 to 4.0.4). **False positive (version string in argv).**
+- **b17** `+ esbuild --service=0.25.11 --ping` (old tree had esbuild 0.21.5) and `+ node --conditions node --conditions development .../tinypool/dist/entry/process.js`, removed `... --conditions development --conditions node ...`. The group bumped vitest 2.1.2 to 3.2.4 (a major) and esbuild 0.21.5 to 0.25.11; vitest 3 launches its worker with the two `--conditions` flags in the other order. **False positives (version string in argv; flag order).** Same executables on both sides.
+
+Why not noise: these are deterministic differences produced by the bump itself, which is why the same-lockfile noise test (Day 3) did not catch them.
+
+### Other findings from the hand check
+- **sinon is flaky under tracing.** 13 of 50 sinon runs failed, always the same test ("warns of potential leak when many fakes are created", mocha 2000 ms timeout). All five sinon bumps are inconclusive by rule.
+- **b08**: one old run failed one test (767 of 768 passed) and stopped before `test:typescript`, so five `tsd`-related facts are unstable on the old side. Inconclusive; nothing added.
+- **b10** is not runnable offline: its `test:typescript` step (tstyche) tries to fetch the `typescript` package from the registry and fails with no network, in all ten runs, old and new. Counted as not runnable, not replaced.
+
+## Final scoring against the frozen table (2026-12-22)
+
+| Criterion | Threshold | Result | Verdict |
+| --- | --- | --- | --- |
+| Noise | >= 19 of 20 pairs empty | 20 of 20 (Day 3) | **pass** |
+| Detection | >= 4 of 5 fixtures exact | 5 of 5 (Day 5) | **pass** (not a blind test, see Day 5) |
+| False flags | <= 2 of 20 flagged | **3 of 20** (b05, b16, b17) | **not met; inside the 3 to 5 band** |
+| Coverage | >= 50% of sampled projects fully offline | 7 of 7 projects ran offline (100%); 19 of 20 bumps (b10 not) | **pass** |
+
+Fail-and-stop conditions: more than 5 false flags (no, 3), fewer than 3 of 5 fixtures (no), fewer than 50% offline (no), fewer than 18 of 20 clean noise pairs (no). **None triggered.**
+
+Reading: not a pass (false flags 3 > 2) and not a fail. Per HANDOFF section 8, 3 to 5 false flags allow one 2-day iteration on the normalizer, then one re-run of the table.
