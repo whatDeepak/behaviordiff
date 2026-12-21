@@ -258,6 +258,6 @@ fx-exec `process_exec id`; fx-connect `dns_query canary.invalid` + `net_connect 
 All four criteria are met on the re-run. The thresholds were not changed.
 
 ### What this does not show
-- The two rules (versions in argv, `--conditions` order) were written after seeing the three v0 flags, so 0 of 20 is not a blind result. Only 13 of 20 bumps are conclusive; 7 are not (sinon's tracing flake, b08, b10), and the false-flag count says nothing about them. Sinon failed 28 of 50 runs on the same 2000 ms test this time.
+- The two rules (versions in argv, `--conditions` order) were written after seeing the three v0 flags, so 0 of 20 is not a blind result. Only 13 of 20 bumps are conclusive; 7 are not (sinon's tracing flake, b08, b10), and the false-flag count says nothing about them. Sinon failed 21 of 50 runs this time (13 of 50 on Day 6), counted from the exit codes in the table.
 - Stripping versions from argv means a package that swaps itself for another version of the same executable is no longer visible in exec argv. The fixtures do not test that case.
 - Detection is not blind (rules 6 and 8 were shaped by the fixtures' own traces), and fx-conditional has no negative control. The sample is 20 bumps from 7 projects and 5 fixtures written by me.
