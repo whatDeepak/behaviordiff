@@ -108,3 +108,11 @@ What the three flags are: the same helper process with a changed argument. `esbu
 Risks of the iteration, to weigh before approving: (a) the two rules are fitted to the three flags I just saw, so a passing re-run is weaker evidence than a first pass; (b) hiding versions in argv would also hide a package that is swapped for a different version of itself, which is a loss of signal; (c) a larger problem is not addressed by it: 7 of 20 bumps are inconclusive, mostly sinon's tracing flake (13 of 50 runs failed), so the false-flag count rests on 13 conclusive bumps; (d) b10 is not runnable offline because a test step fetches `typescript` from the registry. The real false-flag exposure is probably higher than 3 of 20 once the inconclusive bumps are made conclusive.
 
 Open items regardless of the iteration: npm 12 has not been run (only npm 11); truncated-trace detection is not implemented; Detection is not a blind test.
+
+## 2026-12-22 Runner deletes per-run work directories (disk)
+
+Day 3 to 6 runs kept `ws/`, `home/` and `prefetch-home/` for every run: about 45 GB for roughly 450 runs, which filled the user's C: drive. The WSL disk image was moved to D:\WSL\Ubuntu-24.04 (`wsl --manage --move`, nothing lost; repo, runs and tests verified afterwards).
+
+Change: `runner.Run` now removes `ws/`, `home/` and `prefetch-home/` when a run ends, unless `--keep-work` is given. Kept: `trace.txt`, `stdout.txt`, `stderr.txt`, `meta.json`, `prefetch.log`. Scoring reads only the trace and meta.json, so results are not affected. Test: `TestCleanWorkKeepsEvidenceOnly`, and a real fixture run before and after (same facts). Not a normalizer or rule change.
+
+The earlier re-run was stopped by me before it produced any result and its partial output is deleted; the v1 re-run restarts from scratch on this code. Old Day 3 to 6 run directories still hold their `ws/` and `home/` copies; not deleted without approval.

@@ -146,6 +146,7 @@ func run(args []string, out, errw io.Writer) int {
 		tool := fs.String("tool-root", "", "directory holding node_modules/.bin/{node,npm}")
 		cache := fs.String("npm-cache", "", "npm cache directory for the prefetch (default: inside --out)")
 		timeout := fs.Duration("timeout", 5*time.Minute, "limit for the sandboxed test run")
+		keep := fs.Bool("keep-work", false, "keep the per-run project copy and fake homes (large)")
 		if err := fs.Parse(args[1:]); err != nil {
 			return 2
 		}
@@ -155,7 +156,7 @@ func run(args []string, out, errw io.Writer) int {
 		}
 		m, err := runner.Run(context.Background(), runner.Options{
 			ProjectRoot: *project, Subdir: *subdir, OutDir: *outDir, ToolRoot: *tool, NpmCache: *cache,
-			TestCmd: fs.Args(), Timeout: *timeout,
+			TestCmd: fs.Args(), Timeout: *timeout, KeepWork: *keep,
 		})
 		if err != nil {
 			fmt.Fprintln(errw, "run:", err)

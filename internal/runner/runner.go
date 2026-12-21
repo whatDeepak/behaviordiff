@@ -27,6 +27,15 @@ type Options struct {
 	NpmCache    string        // npm cache for the prefetch; default OutDir/npm-cache. Share it to avoid re-downloads
 	TestCmd     []string      // default: npm test
 	Timeout     time.Duration // for the sandboxed test run, default 5 minutes
+	KeepWork    bool          // keep ws/, home/ and prefetch-home/ after the run (default: delete them to save disk)
+}
+
+// cleanWork removes the per-run copies of the project and the fake homes. Errors are ignored: a
+// leftover directory costs disk only and must not change a run's result.
+func cleanWork(out string) {
+	for _, d := range []string{"ws", "home", "prefetch-home"} {
+		_ = os.RemoveAll(filepath.Join(out, d))
+	}
 }
 
 // Meta is written to meta.json next to the trace.
@@ -66,6 +75,9 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 	}
 	toolBin := filepath.Join(toolRoot, "node_modules", ".bin")
 	ws, home := filepath.Join(out, "ws"), filepath.Join(out, "home")
+	if !o.KeepWork {
+		defer cleanWork(out) // the trace, stdout, stderr, meta.json and prefetch.log are all that scoring needs
+	}
 	for _, d := range []string{ws, home, filepath.Join(out, "prefetch-home")} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			return m, err
