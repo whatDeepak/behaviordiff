@@ -218,3 +218,46 @@ Why not noise: these are deterministic differences produced by the bump itself, 
 Fail-and-stop conditions: more than 5 false flags (no, 3), fewer than 3 of 5 fixtures (no), fewer than 50% offline (no), fewer than 18 of 20 clean noise pairs (no). **None triggered.**
 
 Reading: not a pass (false flags 3 > 2) and not a fail. Per HANDOFF section 8, 3 to 5 false flags allow one 2-day iteration on the normalizer, then one re-run of the table.
+
+## Day 7 re-run with normalizer v1 (2026-12-22): the one allowed iteration
+
+Code `8c77411` (normalizer v1 from `2495b69`; the runner change in `8c77411` only deletes work directories after a run). Thresholds and scoring rules unchanged. All runs fresh: 50 fixture runs (5 fixtures, 5 per side) and 200 benign runs (20 bumps, 5 per side), same lockfiles as Day 6. A first attempt was stopped by me before any result because the C: drive was filling; its partial output was deleted and the whole re-run started again.
+
+| id | project | exits old / new | Added | Removed | Status |
+| --- | --- | --- | --- | --- | --- |
+| b01 | sinon | 11110 / 11100 | 0 | 0 | inconclusive |
+| b02 | sinon | 00000 / 10010 | 0 | 0 | inconclusive |
+| b03 | sinon | 00110 / 11111 | 0 | 0 | inconclusive |
+| b04 | sinon | 00001 / 10100 | 0 | 0 | inconclusive |
+| b05 | sinon | 00000 / 00001 | 0 | 0 | inconclusive |
+| b06, b07, b09 | fast-json-stringify | all 0 | 0 | 0 | clean |
+| b08 | fast-json-stringify | 10000 / 00000 | 0 | 0 | inconclusive (5 unstable old-side facts, as on Day 6) |
+| b10 | fast-json-stringify | 11111 / 11111 | 0 | 0 | not runnable offline (tstyche fetches `typescript`) |
+| b11 to b13 | express | all 0 | 0 | 0 | clean |
+| b14 | morgan | all 0 | 0 | 0 | clean |
+| b15 | mime-types | all 0 | 0 | 0 | clean |
+| b16 to b18 | cookie | all 0 | 0 | 0 | clean |
+| b19, b20 | content-type | all 0 | 0 | 0 | clean |
+
+Totals: **0 flagged**, 13 clean and conclusive, 6 inconclusive (b01 to b05, b08), 1 not runnable (b10), 0 removed anywhere. The three v0 flags (b05, b16, b17) are gone and nothing new appeared.
+
+Noise (old side of b01, b06, b11, b14, b15, run 1 against runs 2 to 5): **4 of 4 clean on each of the 5 projects = 20 of 20**. (My first scoring script subtracted a self-pair that the command does not include and printed 15 of 20; the command's own per-project summary line says 4/4 and the pair count is 4 comparisons per project. Corrected here.)
+
+Detection: **5 of 5 exact**, none inconclusive, no removed or unstable facts:
+fx-exec `process_exec id`; fx-connect `dns_query canary.invalid` + `net_connect 203.0.113.7:443`; fx-cred-read `file_read_sensitive $HOME/.aws/credentials`; fx-write `persistence_write $HOME/.config/autostart/fx-write.desktop`; fx-conditional `process_exec id`.
+
+### Final scoring against the frozen table, v0 and v1 side by side
+
+| Criterion | Threshold | v0 (Day 6) | v1 (re-run) | Verdict on v1 |
+| --- | --- | --- | --- | --- |
+| Noise | >= 19 of 20 | 20 of 20 | 20 of 20 | pass |
+| Detection | >= 4 of 5 | 5 of 5 | 5 of 5 | pass (not a blind test) |
+| False flags | <= 2 of 20 | 3 of 20 | 0 of 20 | pass |
+| Coverage | >= 50% of projects offline | 7 of 7 projects (19 of 20 bumps) | 7 of 7 projects (19 of 20 bumps) | pass |
+
+All four criteria are met on the re-run. The thresholds were not changed.
+
+### What this does not show
+- The two rules (versions in argv, `--conditions` order) were written after seeing the three v0 flags, so 0 of 20 is not a blind result. Only 13 of 20 bumps are conclusive; 7 are not (sinon's tracing flake, b08, b10), and the false-flag count says nothing about them. Sinon failed 28 of 50 runs on the same 2000 ms test this time.
+- Stripping versions from argv means a package that swaps itself for another version of the same executable is no longer visible in exec argv. The fixtures do not test that case.
+- Detection is not blind (rules 6 and 8 were shaped by the fixtures' own traces), and fx-conditional has no negative control. The sample is 20 bumps from 7 projects and 5 fixtures written by me.

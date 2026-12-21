@@ -116,3 +116,11 @@ Day 3 to 6 runs kept `ws/`, `home/` and `prefetch-home/` for every run: about 45
 Change: `runner.Run` now removes `ws/`, `home/` and `prefetch-home/` when a run ends, unless `--keep-work` is given. Kept: `trace.txt`, `stdout.txt`, `stderr.txt`, `meta.json`, `prefetch.log`. Scoring reads only the trace and meta.json, so results are not affected. Test: `TestCleanWorkKeepsEvidenceOnly`, and a real fixture run before and after (same facts). Not a normalizer or rule change.
 
 The earlier re-run was stopped by me before it produced any result and its partial output is deleted; the v1 re-run restarts from scratch on this code. Old Day 3 to 6 run directories still hold their `ws/` and `home/` copies; not deleted without approval.
+
+## 2026-12-22 Day 7 outcome after the iteration
+
+**The spike passes the frozen thresholds on the one allowed re-run (normalizer v1).** Noise 20/20, detection 5/5, false flags 0/20 (v0: 3/20), coverage 7/7 projects. Evidence: docs/measurements.md, "Day 7 re-run with normalizer v1". The earlier entry "has NOT passed" is superseded by this one; the v0 result (3 false flags) stays in the record.
+
+Weight of the pass, stated plainly: the v1 rules were fitted to the v0 flags, 7 of 20 bumps are inconclusive or not runnable, detection is not blind, and the version-stripping rule loses some signal. This is a pass of the stated spike, not proof the tool works on real attacks. The README and the demo must say so.
+
+Per HANDOFF section 8, a pass allows the README and the 90-second demo. Before any public demo: recheck Limier (and shadow-upgrade), which needs a network read and so needs the user's go-ahead. Nothing has been pushed or published.
