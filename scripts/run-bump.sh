@@ -8,6 +8,8 @@ export TOOL_ROOT=$HOME/.local/bdiff-node
 S=$HOME/bdiff-samples W=$HOME/bdiff-work R=${RUNS_BASE:-$HOME/bdiff-runs/day6}/$id
 mkdir -p "$R"
 for side in old new; do
+  # REUSE_TREES=1: keep an already prepared tree (same lockfile as an earlier run, no registry call)
+  if [ "${REUSE_TREES:-}" = 1 ] && [ -f "$W/$id-$side/package-lock.json" ]; then continue; fi
   bash scripts/prepare-bump.sh "$S" "$project" "$commit" "$lock" "$date" $side "$W/$id-$side" > "$R/prep-$side.log" 2>&1 \
     || { echo "$id NOT_RUNNABLE prepare $side: $(tail -1 "$R/prep-$side.log")"; exit 0; }
 done
