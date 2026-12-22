@@ -1,0 +1,98 @@
+package action
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func sh(t *testing.T, dir string, env []string, name string, args ...string) string {
+	t.Helper()
+	c := exec.Command(name, args...)
+	c.Dir, c.Env = dir, append(os.Environ(), env...)
+	b, err := c.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%s %v: %v\n%s", name, args, err, b)
+	}
+	return string(b)
+}
+
+// Needs a real npm: BDIFF_TOOL_ROOT=$HOME/.local/bdiff-node. Builds a two-commit repository from the
+// fx-exec fixture, where the second commit is the "bump", and runs the action's script on it.
+func TestRunScript(t *testing.T) {
+	tool := os.Getenv("BDIFF_TOOL_ROOT")
+	if tool == "" {
+		t.Skip("set BDIFF_TOOL_ROOT to run")
+	}
+	d := t.TempDir()
+	bin := filepath.Join(d, "behaviordiff")
+	sh(t, "..", nil, "go", "build", "-o", bin, "./cmd/behaviordiff")
+	repo := filepath.Join(d, "repo")
+	os.MkdirAll(filepath.Join(repo, "app"), 0o755)
+	git := func(args ...string) string {
+		return strings.TrimSpace(sh(t, repo, nil, "git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.invalid"}, args...)...))
+	}
+	copyIn := func(side string) {
+		sh(t, ".", nil, "cp", "-r", "../fixtures/fx-exec/tarballs", repo+"/")
+		sh(t, ".", nil, "cp", "-r", "../fixtures/fx-exec/"+side+"/.", repo+"/app/")
+	}
+	git("init", "-q")
+	copyIn("old")
+	git("add", ".")
+	git("commit", "-qm", "old")
+	base := git("rev-parse", "HEAD")
+	run := func(ref string) (outputs, report string) {
+		out, sum := filepath.Join(d, "output"), filepath.Join(d, "summary")
+		os.Remove(out)
+		os.Remove(sum)
+		script, _ := filepath.Abs("run.sh")
+		sh(t, ".", []string{"RUNNER_TEMP=" + d, "GITHUB_WORKSPACE=" + repo, "GITHUB_OUTPUT=" + out, "GITHUB_STEP_SUMMARY=" + sum,
+			"BD_BINARY=" + bin, "BD_TOOL_ROOT=" + tool, "BD_PROJECT=.", "BD_SUBDIR=app", "BD_BASE_REF=" + ref, "BD_RUNS=2"}, "bash", script)
+		o, _ := os.ReadFile(out)
+		r, _ := os.ReadFile(sum)
+		return string(o), string(r)
+	}
+
+	if o, r := run(base); !strings.Contains(o, "exit-code=0") || !strings.Contains(r, "did not change") {
+		t.Errorf("unchanged lockfile: %q %q", o, r)
+	}
+	copyIn("new")
+	git("add", ".")
+	git("commit", "-qm", "bump")
+	if o, r := run(base); !strings.Contains(o, "exit-code=1") || !strings.Contains(r, "process_exec") {
+		t.Errorf("bump: %q %q", o, r)
+	}
+	if o, r := run("main"); !strings.Contains(o, "exit-code=2") || !strings.Contains(r, "Did not run") {
+		t.Errorf("bad ref: %q %q", o, r)
+	}
+	if o, _ := run(strings.Repeat("0", 40)); !strings.Contains(o, "exit-code=2") {
+		t.Errorf("missing commit: %q", o)
+	}
+}
+
+// The comment script must update the bot's earlier comment and not fail on a read-only token.
+func TestCommentScript(t *testing.T) {
+	d := t.TempDir()
+	log := filepath.Join(d, "calls")
+	report := filepath.Join(d, "report.md")
+	os.WriteFile(report, []byte("## behaviordiff\n"), 0o644)
+	script, _ := filepath.Abs("comment.sh")
+	run := func(fake string) (string, string) {
+		os.Remove(log)
+		os.WriteFile(filepath.Join(d, "gh"), []byte("#!/bin/bash\necho \"$*\" >>"+log+"\n"+fake), 0o755)
+		out := sh(t, d, []string{"PATH=" + d + ":" + os.Getenv("PATH"), "BD_PR=7", "BD_REPORT=" + report, "GITHUB_REPOSITORY=o/r", "GH_TOKEN=x"}, "bash", script)
+		calls, _ := os.ReadFile(log)
+		return out, string(calls)
+	}
+	if _, calls := run("case \"$*\" in *--paginate*) echo 42;; esac"); !strings.Contains(calls, "PATCH repos/o/r/issues/comments/42") {
+		t.Errorf("update: %s", calls)
+	}
+	if _, calls := run("true"); !strings.Contains(calls, "POST repos/o/r/issues/7/comments") {
+		t.Errorf("create: %s", calls)
+	}
+	if out, _ := run("case \"$*\" in *POST*) exit 1;; esac"); !strings.Contains(out, "::warning::") {
+		t.Errorf("read-only token: %s", out)
+	}
+}
