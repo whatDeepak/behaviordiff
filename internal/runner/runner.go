@@ -20,14 +20,37 @@ import (
 
 // Options configures a run.
 type Options struct {
-	ProjectRoot string        // directory copied into the workspace (.git and node_modules are skipped)
-	Subdir      string        // directory below ProjectRoot that holds package.json and the lockfile
-	OutDir      string        // receives ws/, home/, trace.txt, stdout.txt, stderr.txt, meta.json
-	ToolRoot    string        // holds node_modules/.bin/{node,npm}; mounted read-only in the sandbox
-	NpmCache    string        // npm cache for the prefetch; default OutDir/npm-cache. Share it to avoid re-downloads
-	TestCmd     []string      // default: npm test
-	Timeout     time.Duration // for the sandboxed test run, default 5 minutes
-	KeepWork    bool          // keep ws/, home/ and prefetch-home/ after the run (default: delete them to save disk)
+	ProjectRoot string            // directory copied into the workspace (.git and node_modules are skipped)
+	Subdir      string            // directory below ProjectRoot that holds package.json and the lockfile
+	OutDir      string            // receives ws/, home/, trace.txt, stdout.txt, stderr.txt, meta.json
+	ToolRoot    string            // holds node_modules/.bin/{node,npm}; mounted read-only in the sandbox
+	NpmCache    string            // npm cache for the prefetch; default OutDir/npm-cache. Share it to avoid re-downloads
+	TestCmd     []string          // default: npm test
+	Timeout     time.Duration     // for the sandboxed test run, default 5 minutes
+	Overlay     map[string]string // workspace-relative path to host file that replaces it; "" removes it
+	KeepWork    bool              // keep ws/, home/ and prefetch-home/ after the run (default: delete them to save disk)
+}
+
+// applyOverlay replaces files in the workspace copy. The destination is removed first, so a symlink
+// copied from the project is never written through. An empty source only removes.
+func applyOverlay(ws string, files map[string]string) error {
+	for rel, src := range files {
+		dst := filepath.Join(ws, rel)
+		if err := os.Remove(dst); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		if src == "" {
+			continue
+		}
+		b, err := os.ReadFile(src)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(dst, b, 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // cleanWork removes the per-run copies of the project and the fake homes. Errors are ignored: a
@@ -85,6 +108,9 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 	}
 	if err := copyTree(o.ProjectRoot, ws); err != nil {
 		return m, fmt.Errorf("copy project: %w", err)
+	}
+	if err := applyOverlay(ws, o.Overlay); err != nil {
+		return m, fmt.Errorf("overlay: %w", err)
 	}
 	can, err := sandbox.SeedHome(home, nil)
 	if err != nil {

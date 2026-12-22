@@ -66,3 +66,9 @@
 
 - Rechecked Limier (guide page read) and shadow-upgrade (search excerpts only); stop rule still not tripped. Recorded in decisions.md.
 - Wrote README.md (status, what it does, spike result v0 vs v1, a long "what this does not show") and docs/demo-script.md (90 seconds, fixtures only). Nothing pushed or published.
+
+## `behaviordiff check` (2026-12-23)
+
+- New `internal/check` and `check` command; runner gained a file overlay.
+- Acceptance: the 5 fixtures exit 1 with exactly the injected facts; the same lockfile twice exits 0; fx-connect with `--jobs 3` gives the same facts; morgan b14 exits 0. `gofmt`, `go vet`, `go test ./...` pass.
+- Untested: `npm-shrinkwrap.json` projects end to end, Ctrl-C during a run, npm 12.
