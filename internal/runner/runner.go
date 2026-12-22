@@ -98,10 +98,18 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 	}
 	toolBin := filepath.Join(toolRoot, "node_modules", ".bin")
 	ws, home := filepath.Join(out, "ws"), filepath.Join(out, "home")
+	work := []string{ws, home, filepath.Join(out, "prefetch-home")}
+	// A package from an earlier run can leave symlinks in these, and writing through one would reach
+	// host files. Never reuse them. This comes before cleanWork is deferred, so nothing is deleted.
+	for _, d := range work {
+		if _, err := os.Lstat(d); !errors.Is(err, fs.ErrNotExist) {
+			return m, fmt.Errorf("%s already exists: use a new output directory", d)
+		}
+	}
 	if !o.KeepWork {
 		defer cleanWork(out) // the trace, stdout, stderr, meta.json and prefetch.log are all that scoring needs
 	}
-	for _, d := range []string{ws, home, filepath.Join(out, "prefetch-home")} {
+	for _, d := range work {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			return m, err
 		}
@@ -122,6 +130,10 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 	cache := o.NpmCache
 	if cache == "" {
 		cache = filepath.Join(out, "npm-cache")
+	}
+	// npm runs inside the workspace, where a relative path would point somewhere else.
+	if cache, err = filepath.Abs(cache); err != nil {
+		return m, err
 	}
 	pre := exec.CommandContext(ctx, filepath.Join(toolBin, "npm"), "ci", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", cache)
 	pre.Dir = filepath.Join(ws, o.Subdir)

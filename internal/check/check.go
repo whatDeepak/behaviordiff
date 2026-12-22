@@ -126,6 +126,37 @@ func within(p, dir string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
+// checkTree makes sure npm will install from the lockfile put into subdir. Without a package.json
+// there, or inside a workspace, npm uses a lockfile further up and both sides would be identical.
+func checkTree(project, subdir string, files map[string]string) error {
+	if subdir != "" && !filepath.IsLocal(subdir) {
+		return fmt.Errorf("--subdir %s must be a relative path inside the project", subdir)
+	}
+	if _, ok := files[filepath.Join(subdir, "package.json")]; !ok {
+		if _, err := os.Stat(filepath.Join(project, subdir, "package.json")); err != nil {
+			return fmt.Errorf("no package.json in --subdir %q or next to the lockfile: npm would ignore the lockfile", subdir)
+		}
+	}
+	for d := filepath.Clean(subdir); d != "."; {
+		d = filepath.Dir(d)
+		b, err := os.ReadFile(filepath.Join(project, d, "package.json"))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		var pj map[string]json.RawMessage
+		if err := json.Unmarshal(b, &pj); err != nil {
+			return fmt.Errorf("%s: %w", filepath.Join(d, "package.json"), err)
+		}
+		if _, ok := pj["workspaces"]; ok {
+			return fmt.Errorf("--subdir %s is inside an npm workspace, which is not supported: npm would use the root lockfile", subdir)
+		}
+	}
+	return nil
+}
+
 // Run performs all runs and compares them.
 func Run(ctx context.Context, o Options) (Report, error) {
 	rep := Report{Base: o.Base, Head: o.Head, Runs: o.Runs, Jobs: o.Jobs, OutDir: o.OutDir}
@@ -134,6 +165,11 @@ func Run(ctx context.Context, o Options) (Report, error) {
 	}
 	if within(o.OutDir, o.Runner.ProjectRoot) {
 		return rep, errors.New("--out must be outside the project directory")
+	}
+	for _, side := range []string{"old", "new"} {
+		if _, err := os.Lstat(filepath.Join(o.OutDir, side)); !errors.Is(err, os.ErrNotExist) {
+			return rep, fmt.Errorf("--out %s already holds runs: use a new directory", o.OutDir)
+		}
 	}
 	run := o.run
 	if run == nil {
@@ -149,6 +185,11 @@ func Run(ctx context.Context, o Options) (Report, error) {
 	}
 	if sides[1].files, rep.HeadPackageJSON, err = overlay(o.Runner.Subdir, o.Head); err != nil {
 		return rep, err
+	}
+	for _, s := range sides {
+		if err := checkTree(o.Runner.ProjectRoot, o.Runner.Subdir, s.files); err != nil {
+			return rep, err
+		}
 	}
 	cache := o.Runner.NpmCache
 	if cache == "" {
