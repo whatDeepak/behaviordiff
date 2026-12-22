@@ -1,0 +1,62 @@
+package check
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"behaviordiff/internal/facts"
+)
+
+// A package from an earlier run can leave symlinks behind; a second check must not write through them.
+func TestRunRefusesAUsedOutDir(t *testing.T) {
+	o, order := setup(t, 0)
+	write(t, filepath.Join(o.OutDir, "old", "r1", "home", "leftover"), "x")
+	if _, err := Run(context.Background(), o); err == nil || len(*order) != 0 {
+		t.Fatalf("err=%v runs=%d", err, len(*order))
+	}
+}
+
+// npm would install from another directory's lockfile, so both sides would be identical.
+func TestRunRefusesTreesThatIgnoreTheLockfile(t *testing.T) {
+	for name, prepare := range map[string]func(t *testing.T, o *Options){
+		"subdir without package.json": func(t *testing.T, o *Options) {
+			o.Runner.Subdir = "docs"
+			os.MkdirAll(filepath.Join(o.Runner.ProjectRoot, "docs"), 0o755)
+		},
+		"workspace member": func(t *testing.T, o *Options) {
+			write(t, filepath.Join(o.Runner.ProjectRoot, "package.json"), `{"workspaces":["packages/*"]}`)
+			write(t, filepath.Join(o.Runner.ProjectRoot, "packages", "app", "package.json"), `{}`)
+			o.Runner.Subdir = "packages/app"
+		},
+		"subdir outside the project": func(t *testing.T, o *Options) { o.Runner.Subdir = "../base" },
+	} {
+		o, order := setup(t, 0)
+		prepare(t, &o)
+		if _, err := Run(context.Background(), o); err == nil || len(*order) != 0 {
+			t.Errorf("%s: err=%v runs=%d", name, err, len(*order))
+		}
+	}
+}
+
+func TestMarkdownKeepsEveryTypeAndFitsAComment(t *testing.T) {
+	var many []facts.Fact
+	long := strings.Repeat("\u202e", 600)
+	for _, ty := range []string{"dns_query", "file_read_sensitive", "file_write_outside_workspace", "net_connect", "persistence_write", "process_exec"} {
+		for i := 0; i < 200; i++ {
+			many = append(many, facts.Fact{Type: ty, Value: fmt.Sprintf("%s-%d %s", ty, i, long)})
+		}
+	}
+	md := Markdown(Report{Result: facts.Result{Added: many, Removed: many, UnstableOld: many, UnstableNew: many}, Runs: 5, Jobs: 1})
+	if len(md) > 65000 {
+		t.Errorf("comment is %d bytes", len(md))
+	}
+	for _, want := range []string{"persistence_write-0", "process_exec-0", "see report.json", "Limits:"} {
+		if !strings.Contains(md, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+}

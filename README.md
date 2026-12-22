@@ -13,7 +13,20 @@ Run a project's own tests under the old lockfile and the new lockfile, in a sand
 
 No LLM calls, no telemetry.
 
-## Use (spike CLI)
+## Use
+
+Compare two lockfiles and get a markdown report (usable as a PR comment):
+
+```
+behaviordiff check --project DIR --base OLD_LOCKFILE --head NEW_LOCKFILE --tool-root DIR \
+  [--subdir D] [--runs 5] [--jobs 1] [--out DIR] [--npm-cache DIR] [--timeout 5m] [--keep-work] [-- test command]
+```
+
+Exit codes: `0` nothing added, `1` something added, `2` usage or setup error, `3` inconclusive (a test run failed or timed out). A `package.json` next to a lockfile is used with it, otherwise the project's own, so keep each lockfile beside the manifest it belongs to. Traces and `report.json` go to `--out` (a new temp directory by default), which must be outside the project and not hold earlier runs. npm workspaces are not supported.
+
+`--jobs` runs tests in parallel. It saved time (81 s to 28 s for 5 runs of express at 5 jobs, on a 12-CPU machine with 3 GB for WSL) but made every run of a time-sensitive suite (sinon) fail, so the default is 1.
+
+The lower-level commands:
 
 ```
 behaviordiff run --project DIR [--subdir D] --out DIR --tool-root DIR [--npm-cache DIR] [--timeout 5m] [--keep-work] [-- test command]
@@ -24,7 +37,7 @@ behaviordiff delta -old D1,D2,... -new D1,D2,...   the flag rule, JSON
 
 `--tool-root` is a directory with `node_modules/.bin/{node,npm}` that is mounted read-only. Run directories keep `trace.txt`, `stdout.txt`, `stderr.txt` and `meta.json`; the project copy and fake homes are deleted unless `--keep-work` is given.
 
-There is no single "compare these two lockfiles" command yet. `scripts/prepare-bump.sh` and `scripts/run-bump.sh` build the old and new trees from a git commit and run the pairs; see `docs/demo-script.md` for a worked run on the fixtures.
+`scripts/prepare-bump.sh` and `scripts/run-bump.sh` were used for the spike to build old and new trees from a git commit; see `docs/demo-script.md` for a worked run on the fixtures.
 
 Requirements: Linux (or WSL2), Go 1.22, `bwrap`, `strace`, Node and npm in a tool root. Check with `gofmt -l .`, `go vet ./...`, `go test ./...`.
 
@@ -66,4 +79,4 @@ The honest difference is the combination: your own tests, your own lockfiles, an
 
 ## Layout
 
-`cmd/behaviordiff` CLI · `internal/sandbox` bwrap and canary home · `internal/runner` one traced run · `internal/facts` parser, normalizer, extractor, flag rule · `fixtures/` injected-behavior fixtures (`build.sh` regenerates them) · `benign/` the 20 bumps · `scripts/` · `docs/` decisions, measurements, progress.
+`cmd/behaviordiff` CLI · `internal/sandbox` bwrap and canary home · `internal/runner` one traced run · `internal/facts` parser, normalizer, extractor, flag rule · `internal/check` runs both lockfiles and writes the report · `fixtures/` injected-behavior fixtures (`build.sh` regenerates them) · `benign/` the 20 bumps · `scripts/` · `docs/` decisions, measurements, progress.

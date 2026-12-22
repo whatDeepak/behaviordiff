@@ -8,13 +8,14 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"behaviordiff/internal/check"
 	"behaviordiff/internal/facts"
 	"behaviordiff/internal/runner"
-	"behaviordiff/internal/sandbox"
 )
 
 const version = "0.0.0-spike"
@@ -24,19 +25,14 @@ const usage = `usage:
   behaviordiff run --project DIR [--subdir D] --out DIR --tool-root DIR [--npm-cache DIR] [-- test command]
   behaviordiff facts RUN_DIR            print the normalized facts of one run
   behaviordiff noise RUN_DIR...         compare the first run against each other run
-  behaviordiff delta -old D1,D2,... -new D1,D2,...   flag rule: in every new run, in no old run (JSON)`
+  behaviordiff delta -old D1,D2,... -new D1,D2,...   flag rule: in every new run, in no old run (JSON)
+  behaviordiff check --project DIR --base LOCKFILE --head LOCKFILE --tool-root DIR [--subdir D]
+               [--runs 5] [--jobs 1] [--out DIR] [--npm-cache DIR] [--timeout 5m] [-- test command]
+               markdown report; exit 0 nothing added, 1 added, 2 error, 3 inconclusive`
 
 func loadFacts(runDir string) ([]facts.Fact, error) {
-	f, err := os.Open(filepath.Join(runDir, "trace.txt"))
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	ev, err := facts.ParseTrace(f)
-	if err != nil {
-		return nil, err
-	}
-	return facts.Extract(ev, facts.Options{Home: sandbox.HomeDir, Work: sandbox.WorkDir}), nil
+	fs, _, err := check.LoadRun(runDir)
+	return fs, err
 }
 
 func run(args []string, out, errw io.Writer) int {
@@ -107,16 +103,13 @@ func run(args []string, out, errw io.Writer) int {
 			var all [][]facts.Fact
 			var reasons []string
 			for _, d := range strings.Split(list, ",") {
-				f, err := loadFacts(d)
+				f, reason, err := check.LoadRun(d)
 				if err != nil {
 					return nil, nil, err
 				}
 				all = append(all, f)
-				if b, err := os.ReadFile(filepath.Join(d, "meta.json")); err == nil {
-					var m runner.Meta
-					if json.Unmarshal(b, &m) == nil && (m.ExitCode != 0 || m.TimedOut) {
-						reasons = append(reasons, fmt.Sprintf("%s: test exit %d, timed_out=%v", d, m.ExitCode, m.TimedOut))
-					}
+				if reason != "" {
+					reasons = append(reasons, reason)
 				}
 			}
 			return all, reasons, nil
@@ -164,9 +157,64 @@ func run(args []string, out, errw io.Writer) int {
 		}
 		fmt.Fprintf(out, "exit=%d trace_bytes=%d duration_ms=%d timed_out=%v out=%s\n", m.ExitCode, m.TraceBytes, m.DurationMs, m.TimedOut, *outDir)
 		return 0
+	case "check":
+		return runCheck(args[1:], out, errw)
 	}
 	fmt.Fprintln(errw, "unknown command:", args[0])
 	return 2
+}
+
+func runCheck(args []string, out, errw io.Writer) int {
+	fs := flag.NewFlagSet("check", flag.ContinueOnError)
+	fs.SetOutput(errw)
+	var o check.Options
+	r := &o.Runner
+	fs.StringVar(&r.ProjectRoot, "project", "", "project directory to copy and test")
+	fs.StringVar(&r.Subdir, "subdir", "", "directory below the project that holds package.json")
+	fs.StringVar(&r.ToolRoot, "tool-root", "", "directory holding node_modules/.bin/{node,npm}")
+	fs.StringVar(&r.NpmCache, "npm-cache", "", "npm cache directory for the prefetch (default: inside --out)")
+	fs.DurationVar(&r.Timeout, "timeout", 5*time.Minute, "limit for each sandboxed test run")
+	fs.BoolVar(&r.KeepWork, "keep-work", false, "keep the per-run project copies and fake homes (large)")
+	fs.StringVar(&o.Base, "base", "", "lockfile before the bump; a package.json next to it is used too")
+	fs.StringVar(&o.Head, "head", "", "lockfile after the bump; a package.json next to it is used too")
+	fs.StringVar(&o.OutDir, "out", "", "directory for traces and report.json (default: a new temp directory)")
+	fs.IntVar(&o.Runs, "runs", 5, "runs per side")
+	fs.IntVar(&o.Jobs, "jobs", 1, "runs in parallel; can make time-sensitive tests fail")
+	if err := fs.Parse(args); err != nil {
+		return check.ExitError
+	}
+	r.TestCmd = fs.Args()
+	if r.ProjectRoot == "" || r.ToolRoot == "" || o.Base == "" || o.Head == "" {
+		fmt.Fprintln(errw, "check: --project, --base, --head and --tool-root are required")
+		return check.ExitError
+	}
+	fail := func(err error) int {
+		fmt.Fprintln(errw, "check:", err)
+		return check.ExitError
+	}
+	if o.OutDir == "" {
+		d, err := os.MkdirTemp("", "behaviordiff-")
+		if err != nil {
+			return fail(err)
+		}
+		o.OutDir = d
+	}
+	fmt.Fprintln(errw, "check: writing runs to", o.OutDir)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	rep, err := check.Run(ctx, o)
+	if err != nil {
+		return fail(err)
+	}
+	b, err := json.MarshalIndent(rep, "", "  ")
+	if err != nil {
+		return fail(err)
+	}
+	if err := os.WriteFile(filepath.Join(o.OutDir, "report.json"), append(b, '\n'), 0o644); err != nil {
+		return fail(err)
+	}
+	fmt.Fprint(out, check.Markdown(rep))
+	return rep.ExitCode()
 }
 
 func main() {

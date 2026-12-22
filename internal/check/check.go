@@ -1,0 +1,258 @@
+// Package check runs a project's tests several times under a base and a head lockfile and applies the
+// flag rule to the two sets of runs.
+package check
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"behaviordiff/internal/facts"
+	"behaviordiff/internal/runner"
+	"behaviordiff/internal/sandbox"
+)
+
+// Options configures a check.
+type Options struct {
+	Runner runner.Options // ProjectRoot, Subdir, ToolRoot, NpmCache, TestCmd, Timeout, KeepWork
+	Base   string         // lockfile before the bump
+	Head   string         // lockfile after the bump
+	OutDir string         // receives old/rN, new/rN and the npm cache
+	Runs   int            // runs per side
+	Jobs   int            // runs in parallel
+
+	run func(context.Context, runner.Options) (runner.Meta, error) // tests replace it
+}
+
+// Report is the outcome of a check. It is also what report.json holds.
+type Report struct {
+	facts.Result
+	Base, Head      string
+	BasePackageJSON string // package.json used with Base ("" means the project's own)
+	HeadPackageJSON string
+	Runs, Jobs      int
+	OutDir          string
+}
+
+// Exit codes of a check.
+const (
+	ExitClean        = 0
+	ExitAdded        = 1
+	ExitError        = 2
+	ExitInconclusive = 3
+)
+
+// ExitCode maps a report to the process exit code. Added facts win over an inconclusive run.
+func (r Report) ExitCode() int {
+	switch {
+	case len(r.Added) > 0:
+		return ExitAdded
+	case r.Inconclusive:
+		return ExitInconclusive
+	}
+	return ExitClean
+}
+
+// LoadRun reads one run directory. reason is non-empty when the run makes a comparison inconclusive.
+// A missing meta.json is not an error: a bare trace can still be read.
+func LoadRun(dir string) (fs []facts.Fact, reason string, err error) {
+	f, err := os.Open(filepath.Join(dir, "trace.txt"))
+	if err != nil {
+		return nil, "", err
+	}
+	defer f.Close()
+	ev, err := facts.ParseTrace(f)
+	if err != nil {
+		return nil, "", err
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "meta.json")); err == nil {
+		var m runner.Meta
+		if json.Unmarshal(b, &m) == nil && (m.ExitCode != 0 || m.TimedOut) {
+			reason = fmt.Sprintf("%s: test exit %d, timed_out=%v", dir, m.ExitCode, m.TimedOut)
+		}
+	}
+	return facts.Extract(ev, facts.Options{Home: sandbox.HomeDir, Work: sandbox.WorkDir}), reason, nil
+}
+
+// overlay returns the files that turn a copy of the project into the tree of one lockfile: the
+// lockfile itself and, if one sits next to it, its package.json.
+func overlay(subdir, lockfile string) (files map[string]string, packageJSON string, err error) {
+	abs, err := filepath.Abs(lockfile)
+	if err != nil {
+		return nil, "", err
+	}
+	if st, err := os.Stat(abs); err != nil || !st.Mode().IsRegular() {
+		return nil, "", fmt.Errorf("lockfile %s is not a readable file", lockfile)
+	}
+	name := "package-lock.json"
+	if filepath.Base(abs) == "npm-shrinkwrap.json" {
+		name = "npm-shrinkwrap.json"
+	}
+	files = map[string]string{filepath.Join(subdir, name): abs}
+	if name == "package-lock.json" {
+		// npm prefers a shrinkwrap over the lockfile, which would make both sides identical.
+		files[filepath.Join(subdir, "npm-shrinkwrap.json")] = ""
+	}
+	pj := filepath.Join(filepath.Dir(abs), "package.json")
+	if st, err := os.Stat(pj); err == nil && st.Mode().IsRegular() {
+		files[filepath.Join(subdir, "package.json")] = pj
+		packageJSON = pj
+	}
+	return files, packageJSON, nil
+}
+
+// within reports whether p is dir or below it, after resolving symlinks where they exist.
+func within(p, dir string) bool {
+	resolve := func(s string) string {
+		s, _ = filepath.Abs(s)
+		rest := ""
+		for {
+			if r, err := filepath.EvalSymlinks(s); err == nil {
+				return filepath.Join(r, rest)
+			}
+			parent := filepath.Dir(s)
+			if parent == s {
+				return filepath.Join(s, rest)
+			}
+			s, rest = parent, filepath.Join(filepath.Base(s), rest)
+		}
+	}
+	rel, err := filepath.Rel(resolve(dir), resolve(p))
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// checkTree makes sure npm will install from the lockfile put into subdir. Without a package.json
+// there, or inside a workspace, npm uses a lockfile further up and both sides would be identical.
+func checkTree(project, subdir string, files map[string]string) error {
+	if subdir != "" && !filepath.IsLocal(subdir) {
+		return fmt.Errorf("--subdir %s must be a relative path inside the project", subdir)
+	}
+	if _, ok := files[filepath.Join(subdir, "package.json")]; !ok {
+		if _, err := os.Stat(filepath.Join(project, subdir, "package.json")); err != nil {
+			return fmt.Errorf("no package.json in --subdir %q or next to the lockfile: npm would ignore the lockfile", subdir)
+		}
+	}
+	for d := filepath.Clean(subdir); d != "."; {
+		d = filepath.Dir(d)
+		b, err := os.ReadFile(filepath.Join(project, d, "package.json"))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		var pj map[string]json.RawMessage
+		if err := json.Unmarshal(b, &pj); err != nil {
+			return fmt.Errorf("%s: %w", filepath.Join(d, "package.json"), err)
+		}
+		if _, ok := pj["workspaces"]; ok {
+			return fmt.Errorf("--subdir %s is inside an npm workspace, which is not supported: npm would use the root lockfile", subdir)
+		}
+	}
+	return nil
+}
+
+// Run performs all runs and compares them.
+func Run(ctx context.Context, o Options) (Report, error) {
+	rep := Report{Base: o.Base, Head: o.Head, Runs: o.Runs, Jobs: o.Jobs, OutDir: o.OutDir}
+	if o.Runs < 1 || o.Jobs < 1 {
+		return rep, errors.New("--runs and --jobs must be at least 1")
+	}
+	if within(o.OutDir, o.Runner.ProjectRoot) {
+		return rep, errors.New("--out must be outside the project directory")
+	}
+	for _, side := range []string{"old", "new"} {
+		if _, err := os.Lstat(filepath.Join(o.OutDir, side)); !errors.Is(err, os.ErrNotExist) {
+			return rep, fmt.Errorf("--out %s already holds runs: use a new directory", o.OutDir)
+		}
+	}
+	run := o.run
+	if run == nil {
+		run = runner.Run
+	}
+	sides := [2]struct {
+		name  string
+		files map[string]string
+	}{{name: "old"}, {name: "new"}}
+	var err error
+	if sides[0].files, rep.BasePackageJSON, err = overlay(o.Runner.Subdir, o.Base); err != nil {
+		return rep, err
+	}
+	if sides[1].files, rep.HeadPackageJSON, err = overlay(o.Runner.Subdir, o.Head); err != nil {
+		return rep, err
+	}
+	for _, s := range sides {
+		if err := checkTree(o.Runner.ProjectRoot, o.Runner.Subdir, s.files); err != nil {
+			return rep, err
+		}
+	}
+	cache := o.Runner.NpmCache
+	if cache == "" {
+		cache = filepath.Join(o.OutDir, "npm-cache")
+	}
+
+	// Old and new alternate, so both sides run under the same machine load.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var (
+		wg    sync.WaitGroup
+		mu    sync.Mutex
+		first error
+		slots = make(chan struct{}, o.Jobs)
+	)
+	for i := 1; i <= o.Runs; i++ {
+		for _, s := range sides {
+			slots <- struct{}{}
+			if ctx.Err() != nil {
+				<-slots
+				continue
+			}
+			ro := o.Runner
+			ro.OutDir = filepath.Join(o.OutDir, s.name, fmt.Sprintf("r%d", i))
+			ro.NpmCache, ro.Overlay = cache, s.files
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				defer func() { <-slots }()
+				if _, err := run(ctx, ro); err != nil {
+					mu.Lock()
+					if first == nil {
+						first = fmt.Errorf("run %s: %w", ro.OutDir, err)
+					}
+					mu.Unlock()
+					cancel()
+				}
+			}()
+		}
+	}
+	wg.Wait()
+	if first != nil {
+		return rep, first
+	}
+	if err := ctx.Err(); err != nil {
+		return rep, err
+	}
+
+	var all [2][][]facts.Fact
+	var reasons []string
+	for n, s := range sides {
+		for i := 1; i <= o.Runs; i++ {
+			fs, reason, err := LoadRun(filepath.Join(o.OutDir, s.name, fmt.Sprintf("r%d", i)))
+			if err != nil {
+				return rep, err
+			}
+			all[n] = append(all[n], fs)
+			if reason != "" {
+				reasons = append(reasons, reason)
+			}
+		}
+	}
+	rep.Result = facts.Compare(all[0], all[1])
+	rep.Reasons, rep.Inconclusive = reasons, len(reasons) > 0
+	return rep, nil
+}
