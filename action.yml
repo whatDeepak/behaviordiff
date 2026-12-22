@@ -1,0 +1,96 @@
+name: behaviordiff
+description: Report the behavior a lockfile change added when the project's own tests run.
+
+inputs:
+  project:
+    description: Project directory inside the checkout.
+    default: .
+  subdir:
+    description: Directory below project that holds package.json.
+    default: ""
+  base-ref:
+    description: Commit that holds the old lockfile (needs fetch-depth 0).
+    default: ${{ github.event.pull_request.base.sha }}
+  base-lockfile:
+    description: Old lockfile as a path, instead of reading it from base-ref.
+    default: ""
+  head-lockfile:
+    description: New lockfile as a path, instead of the one in the project.
+    default: ""
+  test-command:
+    description: Test command, split on spaces.
+    default: npm test
+  runs:
+    default: "5"
+  jobs:
+    default: "1"
+  comment:
+    description: Post the report as a pull request comment (needs pull-requests write).
+    default: "true"
+  fail-on-findings:
+    description: Fail the step when behavior was added or the result is inconclusive.
+    default: "true"
+  github-token:
+    default: ${{ github.token }}
+
+outputs:
+  exit-code:
+    description: 0 nothing added, 1 added, 2 error, 3 inconclusive.
+    value: ${{ steps.check.outputs.exit-code }}
+
+runs:
+  using: composite
+  steps:
+    # pull_request_target would run a fork's code in a job that holds secrets and a write token.
+    - name: Refuse pull_request_target
+      if: github.event_name == 'pull_request_target'
+      shell: bash
+      run: |
+        echo "::error::behaviordiff runs the pull request's code; use the pull_request event"
+        exit 1
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: ${{ github.action_path }}/go.mod
+        cache: false
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 24
+        package-manager-cache: false
+    - name: Set up the sandbox
+      shell: bash
+      env:
+        RUNNER_KIND: ${{ runner.environment }}
+      run: bash "$GITHUB_ACTION_PATH/action/setup.sh"
+    - name: Run behaviordiff
+      id: check
+      shell: bash
+      env:
+        BD_PROJECT: ${{ inputs.project }}
+        BD_SUBDIR: ${{ inputs.subdir }}
+        BD_BASE_REF: ${{ inputs.base-ref }}
+        BD_BASE_LOCKFILE: ${{ inputs.base-lockfile }}
+        BD_HEAD_LOCKFILE: ${{ inputs.head-lockfile }}
+        BD_TEST_COMMAND: ${{ inputs.test-command }}
+        BD_RUNS: ${{ inputs.runs }}
+        BD_JOBS: ${{ inputs.jobs }}
+        BD_PR_BASE: ${{ github.event.pull_request.base.sha }}
+        BD_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+      run: bash "$GITHUB_ACTION_PATH/action/run.sh"
+    # The token is only given to this step, never to the one that runs the project's tests.
+    - name: Comment on the pull request
+      if: inputs.comment == 'true' && github.event_name == 'pull_request' && steps.check.outputs.report != ''
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        BD_PR: ${{ github.event.pull_request.number }}
+        BD_KEY: ${{ inputs.project }}/${{ inputs.subdir }}
+        BD_REPORT: ${{ steps.check.outputs.report }}
+      run: bash "$GITHUB_ACTION_PATH/action/comment.sh"
+    - name: Result
+      if: inputs.fail-on-findings == 'true' && steps.check.outputs.exit-code != '0'
+      shell: bash
+      env:
+        CODE: ${{ steps.check.outputs.exit-code }}
+      run: |
+        echo "behaviordiff exit code $CODE (1 added, 2 error, 3 inconclusive)"
+        exit 1

@@ -1,0 +1,33 @@
+name: demo
+
+# Runs the action on a fixture whose "bump" adds one behavior, and checks that it is reported.
+on:
+  pull_request:
+    paths: [action.yml, "action/**", "cmd/**", "internal/**", "fixtures/**", go.mod, .github/workflows/demo.yml]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./
+        id: bd
+        with:
+          project: fixtures/fx-exec
+          subdir: old
+          base-lockfile: fixtures/fx-exec/old/package-lock.json
+          head-lockfile: fixtures/fx-exec/new/package-lock.json
+          fail-on-findings: "false"
+      - name: The added exec must be reported
+        env:
+          CODE: ${{ steps.bd.outputs.exit-code }}
+        run: |
+          echo "exit code $CODE"
+          test "$CODE" = 1

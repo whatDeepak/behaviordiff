@@ -43,6 +43,34 @@ behaviordiff delta -old D1,D2,... -new D1,D2,...   the flag rule, JSON
 
 Requirements: Linux (or WSL2), Go 1.22, `bwrap`, `strace`, Node and npm in a tool root. Check with `gofmt -l .`, `go vet ./...`, `go test ./...`.
 
+## GitHub Action
+
+```yaml
+on:
+  pull_request:
+    paths: [package-lock.json, npm-shrinkwrap.json]
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  behaviordiff:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: whatDeepak/behaviordiff@main
+```
+
+It reads the old lockfile and `package.json` from the base commit, runs the pull request's scripts and tests against both sets of dependencies, writes the report to the job summary and one pull request comment, and fails the job when behavior was added or the result is inconclusive. Inputs: `project`, `subdir`, `test-command`, `runs`, `jobs`, `comment`, `fail-on-findings` and others in `action.yml`. `.github/workflows/demo.yml` runs it on a fixture.
+
+- Projects with an `npm-shrinkwrap.json` are refused.
+- Use `pull_request`, never `pull_request_target`. Pull requests from forks get a read-only token, so only the job summary has the report.
+- A pull request can edit the workflow that runs on it, so this informs a reviewer; it is not a gate a hostile author cannot change.
+- On GitHub-hosted Ubuntu 24.04 the action adds an AppArmor profile that lets `/usr/bin/bwrap` create user namespaces. On a self-hosted runner it changes no system settings and stops with an error if they are restricted.
+- While this repository is private, other repositories can use the action only if its Actions access setting allows it.
+
 ## The spike result
 
 Thresholds were frozen before measuring (`docs/measurements.md`). Normalizer v0 missed one; one allowed iteration (v1) and one re-run followed.

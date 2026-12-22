@@ -149,3 +149,12 @@ Prefetch runs on the host with the network, on files a pull request author contr
 - Found in review and reproduced with throwaway files: on the unsandboxed prefetch, a `file:` directory dependency made `npm ci --ignore-scripts` chmod and rewrite a file outside the project (bin linking), and a `file:` tarball unpacked a host file into the workspace. A symlinked workspace directory did not reproduce a write. So the prefetch now runs inside bubblewrap with the network shared and only the workspace, its home, the npm cache and the toolchain mounted. This is a change from the HANDOFF design, where only the test phase was sandboxed.
 - Second review: `check` now refuses a symlink anywhere in `--project`, `--base`, `--head` or `--out`, needs a new or empty `--out`, and gives each side its own default npm cache (downloads once per side). `run` is the low-level command and trusts its output directory apart from `ws/` and `home/`.
 - Not covered: the prefetch can still request any URL named in a lockfile (including internal addresses), and it can write to a shared `--npm-cache`.
+
+## 2026-12-23 GitHub Action (plan PR 2)
+
+- Composite action: `action.yml` plus `action/{setup,run,comment}.sh`. The old lockfile and package.json come from the base commit with `git show`; the head side is the checkout.
+- The GitHub token is given only to the comment step, and only a bot's earlier comment is updated.
+- AppArmor: a profile for `/usr/bin/bwrap` only, loaded only on GitHub-hosted runners and only when the restriction is on (approved with the plan).
+- Official actions are pinned by commit. Node 24 and npm 11 are installed from the npm registry into a tool root.
+- `fail-on-findings` defaults to true.
+- After review: the old side gets the head's package.json with the base's dependency fields; a shrinkwrap on either side is an error; `pull_request_target` is refused; the base is the commit the pull request was merged into for the checkout.

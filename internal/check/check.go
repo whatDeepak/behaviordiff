@@ -127,6 +127,70 @@ func overlay(subdir, lockfile string) (files map[string]string, packageJSON stri
 	return files, packageJSON, nil
 }
 
+// The package.json fields that decide what npm installs.
+var dependencyFields = []string{"dependencies", "devDependencies", "optionalDependencies", "peerDependencies",
+	"peerDependenciesMeta", "bundleDependencies", "bundledDependencies", "overrides", "workspaces"}
+
+// baseManifest returns the package.json for the old side: the head's, so that both sides run the same
+// scripts and config, with the dependencies of the base.
+func baseManifest(base, head []byte) ([]byte, error) {
+	var b, h map[string]json.RawMessage
+	if err := json.Unmarshal(base, &b); err != nil {
+		return nil, fmt.Errorf("base package.json: %w", err)
+	}
+	if err := json.Unmarshal(head, &h); err != nil {
+		return nil, fmt.Errorf("head package.json: %w", err)
+	}
+	for _, f := range dependencyFields {
+		delete(h, f)
+		if v, ok := b[f]; ok {
+			h[f] = v
+		}
+	}
+	return json.MarshalIndent(h, "", "  ")
+}
+
+// sameTests points the old side at a package.json that runs the head's tests.
+func sameTests(o Options, files map[string]string, basePJ, headPJ string) error {
+	if basePJ == "" {
+		return nil
+	}
+	if headPJ == "" {
+		headPJ = filepath.Join(o.Runner.ProjectRoot, o.Runner.Subdir, "package.json")
+	}
+	b, err := os.ReadFile(basePJ)
+	if err != nil {
+		return err
+	}
+	st, err := os.Lstat(headPJ)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil || !st.Mode().IsRegular() {
+		return fmt.Errorf("%s is not a regular file", headPJ)
+	}
+	h, err := os.ReadFile(headPJ)
+	if err != nil {
+		return err
+	}
+	if string(b) == string(h) {
+		return nil
+	}
+	merged, err := baseManifest(b, h)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(o.OutDir, 0o755); err != nil {
+		return err
+	}
+	p, err := filepath.Abs(filepath.Join(o.OutDir, "old-package.json"))
+	if err != nil {
+		return err
+	}
+	files[filepath.Join(o.Runner.Subdir, "package.json")] = p
+	return os.WriteFile(p, merged, 0o644)
+}
+
 // within reports whether p is dir or below it, after resolving symlinks where they exist.
 func within(p, dir string) bool {
 	resolve := func(s string) string {
@@ -226,6 +290,9 @@ func Run(ctx context.Context, o Options) (Report, error) {
 		return rep, err
 	}
 	if sides[1].files, rep.HeadPackageJSON, err = overlay(o.Runner.Subdir, o.Head); err != nil {
+		return rep, err
+	}
+	if err := sameTests(o, sides[0].files, rep.BasePackageJSON, rep.HeadPackageJSON); err != nil {
 		return rep, err
 	}
 	for _, s := range sides {
