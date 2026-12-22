@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"behaviordiff/internal/sandbox"
@@ -117,8 +118,15 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 	if err := copyTree(o.ProjectRoot, ws); err != nil {
 		return m, fmt.Errorf("copy project: %w", err)
 	}
+	// Before the overlay, which writes into subdir.
+	if err := checkSubdir(ws, o.Subdir); err != nil {
+		return m, err
+	}
 	if err := applyOverlay(ws, o.Overlay); err != nil {
 		return m, fmt.Errorf("overlay: %w", err)
+	}
+	if err := checkNoSymlinks(ws, o.Subdir); err != nil {
+		return m, err
 	}
 	can, err := sandbox.SeedHome(home, nil)
 	if err != nil {
@@ -131,14 +139,50 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 	if cache == "" {
 		cache = filepath.Join(out, "npm-cache")
 	}
-	// npm runs inside the workspace, where a relative path would point somewhere else.
+	// bwrap needs an absolute path to mount.
 	if cache, err = filepath.Abs(cache); err != nil {
 		return m, err
 	}
-	pre := exec.CommandContext(ctx, filepath.Join(toolBin, "npm"), "ci", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", cache)
-	pre.Dir = filepath.Join(ws, o.Subdir)
-	pre.Env = []string{"PATH=" + toolBin + ":" + basePath, "HOME=" + filepath.Join(out, "prefetch-home")}
-	if b, err := pre.CombinedOutput(); err != nil {
+	bwrap, err := exec.LookPath("bwrap")
+	if err != nil {
+		return m, err
+	}
+	npm := filepath.Join(toolBin, "npm")
+	preEnv := []string{"PATH=" + toolBin + ":" + basePath, "HOME=" + filepath.Join(out, "prefetch-home")}
+	ver := exec.CommandContext(ctx, npm, "--version")
+	ver.Dir, ver.Env = "/", preEnv // no project or output .npmrc can apply
+	v, err := ver.Output()
+	if err != nil {
+		return m, fmt.Errorf("npm --version: %w", err)
+	}
+	if !supportsAllowGit(string(v)) {
+		return m, fmt.Errorf("npm %s is too old: 11.10 or later is needed to refuse git dependencies", strings.TrimSpace(string(v)))
+	}
+	restoreNpmrc, err := holdNpmrc(ws, o.Subdir)
+	if err != nil {
+		return m, err
+	}
+	// The lockfile and package.json can make npm read and write arbitrary paths, so npm only sees the
+	// workspace, its cache and the toolchain.
+	if err := os.MkdirAll(cache, 0o755); err != nil {
+		return m, err
+	}
+	pre := exec.CommandContext(ctx, bwrap, sandbox.Args(sandbox.Config{
+		Workspace: ws, Home: filepath.Join(out, "prefetch-home"), Cache: cache, ToolDirs: []string{toolRoot},
+		Subdir: o.Subdir, Network: true, ROFiles: resolverFiles(),
+		Env:     map[string]string{"HOME": sandbox.HomeDir, "PATH": toolBin + ":" + basePath, "npm_config_update_notifier": "false"},
+		Command: []string{npm, "ci", "--ignore-scripts", "--allow-git=none", "--no-audit", "--no-fund", "--cache", sandbox.CacheDir},
+	})...)
+	pre.Env = []string{"PATH=" + basePath}
+	b, err := pre.CombinedOutput()
+	// npm has had write access to the workspace: check again before touching it from the host.
+	if serr := checkSubdir(ws, o.Subdir); serr != nil {
+		return m, serr
+	}
+	if rerr := restoreNpmrc(); rerr != nil {
+		return m, rerr
+	}
+	if err != nil {
 		_ = os.WriteFile(filepath.Join(out, "prefetch.log"), b, 0o644)
 		return m, fmt.Errorf("prefetch failed (see %s): %w", filepath.Join(out, "prefetch.log"), err)
 	}
@@ -153,10 +197,6 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 		env[k] = v
 	}
 	cfg := sandbox.Config{Workspace: ws, Home: home, ToolDirs: []string{toolRoot}, Subdir: o.Subdir, Env: env, Command: o.TestCmd}
-	bwrap, err := exec.LookPath("bwrap")
-	if err != nil {
-		return m, err
-	}
 	strace, err := exec.LookPath("strace")
 	if err != nil {
 		return m, err
@@ -194,8 +234,8 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 	if m.TraceBytes == 0 {
 		return m, errors.New("no trace was written: strace or bwrap did not start")
 	}
-	b, _ := json.MarshalIndent(m, "", "  ")
-	return m, os.WriteFile(filepath.Join(out, "meta.json"), append(b, '\n'), 0o644)
+	mb, _ := json.MarshalIndent(m, "", "  ")
+	return m, os.WriteFile(filepath.Join(out, "meta.json"), append(mb, '\n'), 0o644)
 }
 
 func copyTree(src, dst string) error {
@@ -204,8 +244,12 @@ func copyTree(src, dst string) error {
 			return err
 		}
 		rel, _ := filepath.Rel(src, p)
-		if d.IsDir() && (d.Name() == ".git" || d.Name() == "node_modules") {
-			return filepath.SkipDir
+		// Skip any kind of entry: npm ci would follow a node_modules symlink out of the workspace.
+		if d.Name() == ".git" || d.Name() == "node_modules" {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
 		}
 		target := filepath.Join(dst, rel)
 		switch {

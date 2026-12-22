@@ -22,7 +22,9 @@ behaviordiff check --project DIR --base OLD_LOCKFILE --head NEW_LOCKFILE --tool-
   [--subdir D] [--runs 5] [--jobs 1] [--out DIR] [--npm-cache DIR] [--timeout 5m] [--keep-work] [-- test command]
 ```
 
-Exit codes: `0` nothing added, `1` something added, `2` usage or setup error, `3` inconclusive (a test run failed or timed out). A `package.json` next to a lockfile is used with it, otherwise the project's own, so keep each lockfile beside the manifest it belongs to. Traces and `report.json` go to `--out` (a new temp directory by default), which must be outside the project and not hold earlier runs. npm workspaces are not supported.
+Exit codes: `0` nothing added, `1` something added, `2` usage or setup error, `3` inconclusive (a test run failed or timed out). A `package.json` next to a lockfile is used with it, otherwise the project's own, so keep each lockfile beside the manifest it belongs to. Traces and `report.json` go to `--out` (a new temp directory by default), which must be outside the project and be new or empty. No symlink may appear in the `--project`, `--base`, `--head` or `--out` paths. npm workspaces are not supported.
+
+The prefetch refuses git dependencies (`--allow-git=none`, so npm 11.10 or later is required), runs inside bubblewrap (network on, only the run's workspace, npm cache and tool root visible), ignores the project's `.npmrc` (private registries do not work), and refuses a symlinked lockfile, `package.json` or `--subdir`. `file:` dependencies outside the project do not install. A lockfile can still name any URL, which the prefetch will request.
 
 `--jobs` runs tests in parallel. It saved time (81 s to 28 s for 5 runs of express at 5 jobs, on a 12-CPU machine with 3 GB for WSL) but made every run of a time-sensitive suite (sinon) fail, so the default is 1.
 

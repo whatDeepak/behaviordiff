@@ -96,3 +96,17 @@ func TestSeedHomeIsRandomByDefault(t *testing.T) {
 		t.Error("canaries must differ between runs")
 	}
 }
+
+func TestNetworkIsOnlyForTheCallerThatAsks(t *testing.T) {
+	has := func(c Config) bool {
+		for _, a := range Args(c) {
+			if a == "--unshare-net" {
+				return true
+			}
+		}
+		return false
+	}
+	if !has(Config{}) || has(Config{Network: true}) {
+		t.Fatal("--unshare-net must be on unless Network is set")
+	}
+}
