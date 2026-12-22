@@ -115,7 +115,7 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 			return m, err
 		}
 	}
-	if err := copyTree(o.ProjectRoot, ws); err != nil {
+	if err := copyTree(o.ProjectRoot, ws, o.Subdir); err != nil {
 		return m, fmt.Errorf("copy project: %w", err)
 	}
 	// Before the overlay, which writes into subdir.
@@ -238,14 +238,17 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 	return m, os.WriteFile(filepath.Join(out, "meta.json"), append(mb, '\n'), 0o644)
 }
 
-func copyTree(src, dst string) error {
+func copyTree(src, dst, subdir string) error {
 	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		rel, _ := filepath.Rel(src, p)
-		// Skip any kind of entry: npm ci would follow a node_modules symlink out of the workspace.
-		if d.Name() == ".git" || d.Name() == "node_modules" {
+		// Installed packages (next to the project or subdir) are reinstalled by npm ci; deeper ones are
+		// usually committed test fixtures. A node_modules symlink is never copied: npm would follow it.
+		installed := d.Name() == "node_modules" &&
+			(d.Type()&fs.ModeSymlink != 0 || rel == "node_modules" || rel == filepath.Join(subdir, "node_modules"))
+		if d.Name() == ".git" || installed {
 			if d.IsDir() {
 				return filepath.SkipDir
 			}
@@ -267,7 +270,15 @@ func copyTree(src, dst string) error {
 				return err
 			}
 			defer in.Close()
-			w, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+			st, err := in.Stat()
+			if err != nil {
+				return err
+			}
+			mode := fs.FileMode(0o644)
+			if st.Mode()&0o111 != 0 {
+				mode = 0o755
+			}
+			w, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
 			if err != nil {
 				return err
 			}

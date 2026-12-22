@@ -24,7 +24,7 @@ func TestCopyTreeSkipsNodeModulesSymlink(t *testing.T) {
 	src, dst := t.TempDir(), t.TempDir()
 	put(t, filepath.Join(src, "package.json"), "{}")
 	os.Symlink(t.TempDir(), filepath.Join(src, "node_modules"))
-	if err := copyTree(src, dst); err != nil {
+	if err := copyTree(src, dst, ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Lstat(filepath.Join(dst, "node_modules")); err == nil {
@@ -112,5 +112,30 @@ func TestPrefetchRefusesGitDependencies(t *testing.T) {
 	log, _ := os.ReadFile(filepath.Join(d, "out", "prefetch.log"))
 	if !strings.Contains(string(log), "EALLOWGIT") {
 		t.Fatalf("not refused for git:\n%s", log)
+	}
+}
+
+// Found on real projects: tests execute fixture scripts and load fixtures committed under node_modules.
+func TestCopyTreeKeepsExecutableBitAndNestedFixtures(t *testing.T) {
+	src, dst := t.TempDir(), t.TempDir()
+	put(t, filepath.Join(src, "test", "bin.js"), "#!/usr/bin/env node\n")
+	os.Chmod(filepath.Join(src, "test", "bin.js"), 0o755)
+	put(t, filepath.Join(src, "test", "fixtures", "node_modules", "x.css"), "a{}")
+	put(t, filepath.Join(src, "node_modules", "installed", "i.js"), "")
+	put(t, filepath.Join(src, "app", "node_modules", "installed", "i.js"), "")
+	os.Symlink(t.TempDir(), filepath.Join(src, "test", "node_modules"))
+	if err := copyTree(src, dst, "app"); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := os.Stat(filepath.Join(dst, "test", "bin.js")); err != nil || st.Mode()&0o111 == 0 {
+		t.Error("executable bit lost")
+	}
+	if _, err := os.Stat(filepath.Join(dst, "test", "fixtures", "node_modules", "x.css")); err != nil {
+		t.Error("committed fixture under a nested node_modules was not copied")
+	}
+	for _, gone := range []string{"node_modules", "app/node_modules", "test/node_modules"} {
+		if _, err := os.Lstat(filepath.Join(dst, gone)); err == nil {
+			t.Errorf("%s was copied", gone)
+		}
 	}
 }
