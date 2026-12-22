@@ -60,3 +60,19 @@ func TestMarkdownKeepsEveryTypeAndFitsAComment(t *testing.T) {
 		}
 	}
 }
+
+func TestOverlayRefusesSymlinks(t *testing.T) {
+	d := t.TempDir()
+	real := write(t, filepath.Join(d, "host", "secret"), "{}")
+	link := filepath.Join(d, "a", "package-lock.json")
+	os.MkdirAll(filepath.Dir(link), 0o755)
+	os.Symlink(real, link)
+	if _, _, err := overlay("", link); err == nil {
+		t.Error("symlinked lockfile accepted")
+	}
+	lock := write(t, filepath.Join(d, "b", "package-lock.json"), "{}")
+	os.Symlink(real, filepath.Join(d, "b", "package.json"))
+	if _, _, err := overlay("", lock); err == nil {
+		t.Error("symlinked package.json accepted")
+	}
+}

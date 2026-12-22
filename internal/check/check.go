@@ -86,8 +86,9 @@ func overlay(subdir, lockfile string) (files map[string]string, packageJSON stri
 	if err != nil {
 		return nil, "", err
 	}
-	if st, err := os.Stat(abs); err != nil || !st.Mode().IsRegular() {
-		return nil, "", fmt.Errorf("lockfile %s is not a readable file", lockfile)
+	// Lstat: in CI these paths can come from the pull request, where a symlink could name a host file.
+	if st, err := os.Lstat(abs); err != nil || !st.Mode().IsRegular() {
+		return nil, "", fmt.Errorf("lockfile %s is not a regular file", lockfile)
 	}
 	name := "package-lock.json"
 	if filepath.Base(abs) == "npm-shrinkwrap.json" {
@@ -99,7 +100,10 @@ func overlay(subdir, lockfile string) (files map[string]string, packageJSON stri
 		files[filepath.Join(subdir, "npm-shrinkwrap.json")] = ""
 	}
 	pj := filepath.Join(filepath.Dir(abs), "package.json")
-	if st, err := os.Stat(pj); err == nil && st.Mode().IsRegular() {
+	if st, err := os.Lstat(pj); err == nil {
+		if !st.Mode().IsRegular() {
+			return nil, "", fmt.Errorf("%s is not a regular file (symlinks are refused)", pj)
+		}
 		files[filepath.Join(subdir, "package.json")] = pj
 		packageJSON = pj
 	}

@@ -139,3 +139,11 @@ Per HANDOFF section 8, a pass allows the README and the 90-second demo. Before a
 - Fact values come from the package under test and the report may be posted on a PR, so they are printed in an indented block with control and format characters escaped, and truncated at 500 characters and 100 entries (full values in `report.json`).
 - Review fixes before the PR: a run refuses an output directory that already has `ws/`, `home/` or earlier runs, because a package could leave symlinks there that the next run would write through to host files; `check` exits 2 for a workspace member or a `--subdir` with no package.json, where npm would ignore the supplied lockfile; the markdown caps entries per fact type (15) and total size (55 kB); the npm cache path is made absolute.
 - Not built: GitHub Action (item 2), SQLite storage.
+
+## 2026-12-23 Harden the prefetch (GitHub Action plan, PR 1)
+
+Prefetch runs on the host with the network, on files a pull request author controls.
+- Reproduced: a `git+file://` dependency was installed by the unfixed runner. Now `--allow-git=none`, and npm older than 11.10 is refused because it ignores the flag.
+- The project's `.npmrc` files are moved aside for `npm ci` only and put back for the test run, so sandbox behavior is as measured in the spike. Private registries and `.npmrc` install settings (such as `legacy-peer-deps`) do not apply to the prefetch.
+- Symlinks are refused for `--subdir`, `package.json` and the lockfile; a `node_modules` symlink is not copied. These come from reading the code; what npm does with a `node_modules` symlink was not reproduced.
+- Not covered: tarball or `file:` URLs in a lockfile can still point anywhere npm can fetch.

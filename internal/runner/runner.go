@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"behaviordiff/internal/sandbox"
@@ -117,8 +118,15 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 	if err := copyTree(o.ProjectRoot, ws); err != nil {
 		return m, fmt.Errorf("copy project: %w", err)
 	}
+	// Before the overlay, which writes into subdir.
+	if err := checkSubdir(ws, o.Subdir); err != nil {
+		return m, err
+	}
 	if err := applyOverlay(ws, o.Overlay); err != nil {
 		return m, fmt.Errorf("overlay: %w", err)
+	}
+	if err := checkNoSymlinks(ws, o.Subdir); err != nil {
+		return m, err
 	}
 	can, err := sandbox.SeedHome(home, nil)
 	if err != nil {
@@ -135,10 +143,28 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 	if cache, err = filepath.Abs(cache); err != nil {
 		return m, err
 	}
-	pre := exec.CommandContext(ctx, filepath.Join(toolBin, "npm"), "ci", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", cache)
-	pre.Dir = filepath.Join(ws, o.Subdir)
-	pre.Env = []string{"PATH=" + toolBin + ":" + basePath, "HOME=" + filepath.Join(out, "prefetch-home")}
-	if b, err := pre.CombinedOutput(); err != nil {
+	npm := filepath.Join(toolBin, "npm")
+	preEnv := []string{"PATH=" + toolBin + ":" + basePath, "HOME=" + filepath.Join(out, "prefetch-home")}
+	ver := exec.CommandContext(ctx, npm, "--version")
+	ver.Dir, ver.Env = out, preEnv
+	v, err := ver.Output()
+	if err != nil {
+		return m, fmt.Errorf("npm --version: %w", err)
+	}
+	if !supportsAllowGit(string(v)) {
+		return m, fmt.Errorf("npm %s is too old: 11.10 or later is needed to refuse git dependencies", strings.TrimSpace(string(v)))
+	}
+	restoreNpmrc, err := holdNpmrc(ws, o.Subdir)
+	if err != nil {
+		return m, err
+	}
+	pre := exec.CommandContext(ctx, npm, "ci", "--ignore-scripts", "--allow-git=none", "--no-audit", "--no-fund", "--cache", cache)
+	pre.Dir, pre.Env = filepath.Join(ws, o.Subdir), preEnv
+	b, err := pre.CombinedOutput()
+	if rerr := restoreNpmrc(); rerr != nil {
+		return m, rerr
+	}
+	if err != nil {
 		_ = os.WriteFile(filepath.Join(out, "prefetch.log"), b, 0o644)
 		return m, fmt.Errorf("prefetch failed (see %s): %w", filepath.Join(out, "prefetch.log"), err)
 	}
@@ -194,8 +220,8 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 	if m.TraceBytes == 0 {
 		return m, errors.New("no trace was written: strace or bwrap did not start")
 	}
-	b, _ := json.MarshalIndent(m, "", "  ")
-	return m, os.WriteFile(filepath.Join(out, "meta.json"), append(b, '\n'), 0o644)
+	mb, _ := json.MarshalIndent(m, "", "  ")
+	return m, os.WriteFile(filepath.Join(out, "meta.json"), append(mb, '\n'), 0o644)
 }
 
 func copyTree(src, dst string) error {
@@ -204,8 +230,12 @@ func copyTree(src, dst string) error {
 			return err
 		}
 		rel, _ := filepath.Rel(src, p)
-		if d.IsDir() && (d.Name() == ".git" || d.Name() == "node_modules") {
-			return filepath.SkipDir
+		// Skip any kind of entry: npm ci would follow a node_modules symlink out of the workspace.
+		if d.Name() == ".git" || d.Name() == "node_modules" {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
 		}
 		target := filepath.Join(dst, rel)
 		switch {
