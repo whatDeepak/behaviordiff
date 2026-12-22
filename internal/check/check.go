@@ -79,6 +79,23 @@ func LoadRun(dir string) (fs []facts.Fact, reason string, err error) {
 	return facts.Extract(ev, facts.Options{Home: sandbox.HomeDir, Work: sandbox.WorkDir}), reason, nil
 }
 
+// throughSymlink reports whether a path inside the project reaches its target through a symlink, which
+// in CI the pull request could have planted.
+func throughSymlink(project, path string) bool {
+	p, err1 := filepath.Abs(project)
+	f, err2 := filepath.Abs(path)
+	if err1 != nil || err2 != nil {
+		return true
+	}
+	rel, err := filepath.Rel(p, f)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return false // outside the project: the caller's own file
+	}
+	rp, err1 := filepath.EvalSymlinks(p)
+	rf, err2 := filepath.EvalSymlinks(f)
+	return err1 != nil || err2 != nil || rf != filepath.Join(rp, rel)
+}
+
 // overlay returns the files that turn a copy of the project into the tree of one lockfile: the
 // lockfile itself and, if one sits next to it, its package.json.
 func overlay(subdir, lockfile string) (files map[string]string, packageJSON string, err error) {
@@ -143,10 +160,16 @@ func checkTree(project, subdir string, files map[string]string) error {
 	}
 	for d := filepath.Clean(subdir); d != "."; {
 		d = filepath.Dir(d)
-		b, err := os.ReadFile(filepath.Join(project, d, "package.json"))
+		p := filepath.Join(project, d, "package.json")
+		st, err := os.Lstat(p)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
+		// A symlink to something like /dev/zero would be read until memory runs out.
+		if err != nil || !st.Mode().IsRegular() {
+			return fmt.Errorf("%s is not a regular file", p)
+		}
+		b, err := os.ReadFile(p)
 		if err != nil {
 			return err
 		}
@@ -183,6 +206,13 @@ func Run(ctx context.Context, o Options) (Report, error) {
 		name  string
 		files map[string]string
 	}{{name: "old"}, {name: "new"}}
+	for _, lock := range []string{o.Base, o.Head} {
+		for _, p := range []string{lock, filepath.Join(filepath.Dir(lock), "package.json")} {
+			if _, err := os.Lstat(p); err == nil && throughSymlink(o.Runner.ProjectRoot, p) {
+				return rep, fmt.Errorf("%s is reached through a symlink, which is refused", p)
+			}
+		}
+	}
 	var err error
 	if sides[0].files, rep.BasePackageJSON, err = overlay(o.Runner.Subdir, o.Base); err != nil {
 		return rep, err

@@ -8,6 +8,9 @@ const (
 	HomeDir = "/home/sandbox"
 )
 
+// CacheDir is where Config.Cache appears inside the sandbox.
+const CacheDir = "/npm-cache"
+
 // Config describes one sandboxed command.
 type Config struct {
 	Workspace string            // host directory, mounted read-write at /work
@@ -16,14 +19,17 @@ type Config struct {
 	Subdir    string            // working directory below /work
 	Env       map[string]string // the whole environment; nothing is inherited
 	Command   []string
+	Network   bool     // keep the host network: only for the prefetch, which runs no package code
+	Cache     string   // optional host directory, mounted read-write at CacheDir
+	ROFiles   []string // extra host files mounted read-only at the same path
 }
 
 // Args returns the bwrap arguments. The root filesystem is a fresh tmpfs with only /usr, /etc and the
 // tool directories mounted read-only, so the real HOME, /mnt (Windows drives) and every other host
-// path are invisible. There is no network namespace access at all.
+// path are invisible. Unless Network is set, there is no network access at all.
 func Args(c Config) []string {
 	a := []string{
-		"--unshare-user", "--unshare-net", "--unshare-pid", "--unshare-ipc", "--unshare-uts",
+		"--unshare-user", "--unshare-pid", "--unshare-ipc", "--unshare-uts",
 		"--die-with-parent", "--new-session", "--clearenv",
 		"--ro-bind", "/usr", "/usr",
 		"--symlink", "usr/bin", "/bin",
@@ -35,10 +41,19 @@ func Args(c Config) []string {
 		"--dev", "/dev",
 		"--tmpfs", "/tmp",
 	}
+	if !c.Network {
+		a = append(a, "--unshare-net")
+	}
+	for _, f := range c.ROFiles {
+		a = append(a, "--ro-bind", f, f)
+	}
 	for _, d := range c.ToolDirs {
 		a = append(a, "--ro-bind", d, d)
 	}
 	a = append(a, "--bind", c.Workspace, WorkDir, "--bind", c.Home, HomeDir)
+	if c.Cache != "" {
+		a = append(a, "--bind", c.Cache, CacheDir)
+	}
 	keys := make([]string, 0, len(c.Env))
 	for k := range c.Env {
 		keys = append(keys, k)

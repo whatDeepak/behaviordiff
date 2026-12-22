@@ -139,8 +139,12 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 	if cache == "" {
 		cache = filepath.Join(out, "npm-cache")
 	}
-	// npm runs inside the workspace, where a relative path would point somewhere else.
+	// bwrap needs an absolute path to mount.
 	if cache, err = filepath.Abs(cache); err != nil {
+		return m, err
+	}
+	bwrap, err := exec.LookPath("bwrap")
+	if err != nil {
 		return m, err
 	}
 	npm := filepath.Join(toolBin, "npm")
@@ -158,9 +162,23 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 	if err != nil {
 		return m, err
 	}
-	pre := exec.CommandContext(ctx, npm, "ci", "--ignore-scripts", "--allow-git=none", "--no-audit", "--no-fund", "--cache", cache)
-	pre.Dir, pre.Env = filepath.Join(ws, o.Subdir), preEnv
+	// The lockfile and package.json can make npm read and write arbitrary paths, so npm only sees the
+	// workspace, its cache and the toolchain.
+	if err := os.MkdirAll(cache, 0o755); err != nil {
+		return m, err
+	}
+	pre := exec.CommandContext(ctx, bwrap, sandbox.Args(sandbox.Config{
+		Workspace: ws, Home: filepath.Join(out, "prefetch-home"), Cache: cache, ToolDirs: []string{toolRoot},
+		Subdir: o.Subdir, Network: true, ROFiles: resolverFiles(),
+		Env:     map[string]string{"HOME": sandbox.HomeDir, "PATH": toolBin + ":" + basePath, "npm_config_update_notifier": "false"},
+		Command: []string{npm, "ci", "--ignore-scripts", "--allow-git=none", "--no-audit", "--no-fund", "--cache", sandbox.CacheDir},
+	})...)
+	pre.Env = []string{"PATH=" + basePath}
 	b, err := pre.CombinedOutput()
+	// npm has had write access to the workspace: check again before touching it from the host.
+	if serr := checkSubdir(ws, o.Subdir); serr != nil {
+		return m, serr
+	}
 	if rerr := restoreNpmrc(); rerr != nil {
 		return m, rerr
 	}
@@ -179,10 +197,6 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 		env[k] = v
 	}
 	cfg := sandbox.Config{Workspace: ws, Home: home, ToolDirs: []string{toolRoot}, Subdir: o.Subdir, Env: env, Command: o.TestCmd}
-	bwrap, err := exec.LookPath("bwrap")
-	if err != nil {
-		return m, err
-	}
 	strace, err := exec.LookPath("strace")
 	if err != nil {
 		return m, err

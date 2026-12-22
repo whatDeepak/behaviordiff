@@ -76,3 +76,13 @@ func TestOverlayRefusesSymlinks(t *testing.T) {
 		t.Error("symlinked package.json accepted")
 	}
 }
+
+func TestRunRefusesPathsThroughSymlinks(t *testing.T) {
+	o, order := setup(t, 0)
+	host := filepath.Dir(write(t, filepath.Join(t.TempDir(), "package-lock.json"), "{}"))
+	os.Symlink(host, filepath.Join(o.Runner.ProjectRoot, "app"))
+	o.Head = filepath.Join(o.Runner.ProjectRoot, "app", "package-lock.json")
+	if _, err := Run(context.Background(), o); err == nil || !strings.Contains(err.Error(), "symlink") || len(*order) != 0 {
+		t.Fatalf("err=%v runs=%d", err, len(*order))
+	}
+}

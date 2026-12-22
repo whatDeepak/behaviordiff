@@ -16,6 +16,16 @@ import (
 
 const heldSuffix = ".behaviordiff-held"
 
+// resolverFiles returns the file /etc/resolv.conf points to when it lies outside /etc and /usr (WSL,
+// systemd-resolved), so that names resolve inside the prefetch sandbox.
+func resolverFiles() []string {
+	p, err := filepath.EvalSymlinks("/etc/resolv.conf")
+	if err != nil || strings.HasPrefix(p, "/etc/") || strings.HasPrefix(p, "/usr/") {
+		return nil
+	}
+	return []string{p}
+}
+
 // dirs returns ws and every directory on the way down to ws/subdir.
 func dirs(ws, subdir string) []string {
 	out := []string{ws}
