@@ -79,21 +79,21 @@ func LoadRun(dir string) (fs []facts.Fact, reason string, err error) {
 	return facts.Extract(ev, facts.Options{Home: sandbox.HomeDir, Work: sandbox.WorkDir}), reason, nil
 }
 
-// throughSymlink reports whether a path inside the project reaches its target through a symlink, which
-// in CI the pull request could have planted.
-func throughSymlink(project, path string) bool {
-	p, err1 := filepath.Abs(project)
-	f, err2 := filepath.Abs(path)
-	if err1 != nil || err2 != nil {
-		return true
+// noSymlinks refuses a path reached through any symlink. In CI a pull request can plant one anywhere
+// in the checkout, and the tool cannot know where the checkout ends.
+func noSymlinks(path string) error {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return err
 	}
-	rel, err := filepath.Rel(p, f)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return false // outside the project: the caller's own file
+	resolved, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return err
 	}
-	rp, err1 := filepath.EvalSymlinks(p)
-	rf, err2 := filepath.EvalSymlinks(f)
-	return err1 != nil || err2 != nil || rf != filepath.Join(rp, rel)
+	if resolved != abs {
+		return fmt.Errorf("%s is reached through a symlink, which is refused: pass the real path", path)
+	}
+	return nil
 }
 
 // overlay returns the files that turn a copy of the project into the tree of one lockfile: the
@@ -193,10 +193,20 @@ func Run(ctx context.Context, o Options) (Report, error) {
 	if within(o.OutDir, o.Runner.ProjectRoot) {
 		return rep, errors.New("--out must be outside the project directory")
 	}
-	for _, side := range []string{"old", "new"} {
-		if _, err := os.Lstat(filepath.Join(o.OutDir, side)); !errors.Is(err, os.ErrNotExist) {
-			return rep, fmt.Errorf("--out %s already holds runs: use a new directory", o.OutDir)
+	// Anything already there (a symlinked npm-cache or stdout.txt) would be followed.
+	if _, err := os.Lstat(o.OutDir); err == nil {
+		if err := noSymlinks(o.OutDir); err != nil {
+			return rep, err
 		}
+		entries, err := os.ReadDir(o.OutDir)
+		if err != nil {
+			return rep, err
+		}
+		if len(entries) > 0 {
+			return rep, fmt.Errorf("--out %s is not empty: use a new directory", o.OutDir)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return rep, err
 	}
 	run := o.run
 	if run == nil {
@@ -206,11 +216,9 @@ func Run(ctx context.Context, o Options) (Report, error) {
 		name  string
 		files map[string]string
 	}{{name: "old"}, {name: "new"}}
-	for _, lock := range []string{o.Base, o.Head} {
-		for _, p := range []string{lock, filepath.Join(filepath.Dir(lock), "package.json")} {
-			if _, err := os.Lstat(p); err == nil && throughSymlink(o.Runner.ProjectRoot, p) {
-				return rep, fmt.Errorf("%s is reached through a symlink, which is refused", p)
-			}
+	for _, p := range []string{o.Runner.ProjectRoot, o.Base, o.Head} {
+		if err := noSymlinks(p); err != nil {
+			return rep, err
 		}
 	}
 	var err error
@@ -224,10 +232,6 @@ func Run(ctx context.Context, o Options) (Report, error) {
 		if err := checkTree(o.Runner.ProjectRoot, o.Runner.Subdir, s.files); err != nil {
 			return rep, err
 		}
-	}
-	cache := o.Runner.NpmCache
-	if cache == "" {
-		cache = filepath.Join(o.OutDir, "npm-cache")
 	}
 
 	// Old and new alternate, so both sides run under the same machine load.
@@ -248,7 +252,11 @@ func Run(ctx context.Context, o Options) (Report, error) {
 			}
 			ro := o.Runner
 			ro.OutDir = filepath.Join(o.OutDir, s.name, fmt.Sprintf("r%d", i))
-			ro.NpmCache, ro.Overlay = cache, s.files
+			// Without --npm-cache each side gets its own, so one side's prefetch cannot alter the other's.
+			if ro.NpmCache == "" {
+				ro.NpmCache = filepath.Join(o.OutDir, "npm-cache-"+s.name)
+			}
+			ro.Overlay = s.files
 			wg.Add(1)
 			go func() {
 				defer wg.Done()

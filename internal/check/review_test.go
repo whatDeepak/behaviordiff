@@ -6,9 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"behaviordiff/internal/facts"
+	"behaviordiff/internal/runner"
 )
 
 // A package from an earlier run can leave symlinks behind; a second check must not write through them.
@@ -84,5 +86,50 @@ func TestRunRefusesPathsThroughSymlinks(t *testing.T) {
 	o.Head = filepath.Join(o.Runner.ProjectRoot, "app", "package-lock.json")
 	if _, err := Run(context.Background(), o); err == nil || !strings.Contains(err.Error(), "symlink") || len(*order) != 0 {
 		t.Fatalf("err=%v runs=%d", err, len(*order))
+	}
+}
+
+func TestRunRefusesSymlinkedProjectOutsideLockAndUsedOut(t *testing.T) {
+	for name, prepare := range map[string]func(t *testing.T, o *Options){
+		"project through a symlink": func(t *testing.T, o *Options) {
+			link := filepath.Join(t.TempDir(), "link")
+			os.Symlink(filepath.Dir(o.Runner.ProjectRoot), link)
+			o.Runner.ProjectRoot = filepath.Join(link, "project") + "/"
+		},
+		"lockfile outside the project through a symlink": func(t *testing.T, o *Options) {
+			link := filepath.Join(t.TempDir(), "link")
+			os.Symlink(filepath.Dir(o.Head), link)
+			o.Head = filepath.Join(link, "package-lock.json")
+		},
+		"out holds a planted npm-cache": func(t *testing.T, o *Options) {
+			os.MkdirAll(o.OutDir, 0o755)
+			os.Symlink(t.TempDir(), filepath.Join(o.OutDir, "npm-cache"))
+		},
+	} {
+		o, order := setup(t, 0)
+		prepare(t, &o)
+		if _, err := Run(context.Background(), o); err == nil || len(*order) != 0 {
+			t.Errorf("%s: err=%v runs=%d", name, err, len(*order))
+		}
+	}
+}
+
+// A head-side prefetch must not be able to change what the base side installs from.
+func TestDefaultCacheIsNotSharedBetweenSides(t *testing.T) {
+	o, _ := setup(t, 0)
+	inner := o.run
+	var mu sync.Mutex
+	caches := map[string]string{}
+	o.run = func(ctx context.Context, ro runner.Options) (runner.Meta, error) {
+		mu.Lock()
+		caches[filepath.Base(filepath.Dir(ro.OutDir))] = ro.NpmCache
+		mu.Unlock()
+		return inner(ctx, ro)
+	}
+	if _, err := Run(context.Background(), o); err != nil {
+		t.Fatal(err)
+	}
+	if caches["old"] == "" || caches["old"] == caches["new"] {
+		t.Fatalf("caches %v", caches)
 	}
 }

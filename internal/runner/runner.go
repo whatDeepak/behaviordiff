@@ -150,7 +150,7 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 	npm := filepath.Join(toolBin, "npm")
 	preEnv := []string{"PATH=" + toolBin + ":" + basePath, "HOME=" + filepath.Join(out, "prefetch-home")}
 	ver := exec.CommandContext(ctx, npm, "--version")
-	ver.Dir, ver.Env = out, preEnv
+	ver.Dir, ver.Env = "/", preEnv // no project or output .npmrc can apply
 	v, err := ver.Output()
 	if err != nil {
 		return m, fmt.Errorf("npm --version: %w", err)
