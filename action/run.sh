@@ -27,14 +27,26 @@ fail() {
 
 head=${BD_HEAD_LOCKFILE:-$dir/package-lock.json}
 [ -f "$head" ] || fail "no package-lock.json in the project"
+# npm installs from a shrinkwrap when there is one, so comparing package-lock.json would say nothing.
+if [ -z "${BD_HEAD_LOCKFILE:-}" ] && [ -e "$dir/npm-shrinkwrap.json" ]; then
+  fail "the project has npm-shrinkwrap.json, which is not supported"
+fi
 
 base=${BD_BASE_LOCKFILE:-}
 if [ -z "$base" ]; then
   ref=${BD_BASE_REF:-}
   [[ $ref =~ ^[0-9a-f]{40}$ ]] || fail "base-ref must be a full commit id (set base-ref outside pull_request events)"
+  # The checkout of a pull request is a merge into the current base branch, which may have moved on
+  # from the base commit in the event. Compare against what was merged into.
+  if [ "$ref" = "${BD_PR_BASE:-}" ] && [ "$(git rev-parse -q --verify 'HEAD^2' || true)" = "${BD_PR_HEAD:-none}" ]; then
+    ref=$(git rev-parse 'HEAD^1')
+  fi
   git cat-file -e "$ref^{commit}" 2>/dev/null || fail "the base commit is not in the checkout: use actions/checkout with fetch-depth: 0"
   # "./" makes git resolve the path from the directory, not from the repository root.
   git -C "$dir" cat-file -e "$ref:./package-lock.json" 2>/dev/null || fail "the base commit has no package-lock.json there"
+  if git -C "$dir" cat-file -e "$ref:./npm-shrinkwrap.json" 2>/dev/null; then
+    fail "the base commit has npm-shrinkwrap.json, which is not supported"
+  fi
   mkdir "$work/base"
   git -C "$dir" show "$ref:./package-lock.json" >"$work/base/package-lock.json"
   git -C "$dir" show "$ref:./package.json" >"$work/base/package.json" || fail "the base commit has no package.json there"
@@ -49,7 +61,7 @@ read -r -a test_command <<<"${BD_TEST_COMMAND:-npm test}"
 code=0
 "$bd" check --project "$project" --subdir "${BD_SUBDIR:-}" --base "$base" --head "$head" --tool-root "$tool" \
   --runs "${BD_RUNS:-5}" --jobs "${BD_JOBS:-1}" --out "$work/out" -- "${test_command[@]}" >"$report" || code=$?
-if [ "$code" = 2 ]; then
-  fail "behaviordiff could not run; see the step log"
-fi
-finish "$code"
+case $code in
+  0 | 1 | 3) finish "$code" ;;
+  *) fail "behaviordiff could not run (exit $code); see the step log" ;;
+esac

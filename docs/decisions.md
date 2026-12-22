@@ -157,3 +157,4 @@ Prefetch runs on the host with the network, on files a pull request author contr
 - AppArmor: a profile for `/usr/bin/bwrap` only, loaded only on GitHub-hosted runners and only when the restriction is on (approved with the plan).
 - Official actions are pinned by commit. Node 24 and npm 11 are installed from the npm registry into a tool root.
 - `fail-on-findings` defaults to true.
+- After review: the old side gets the head's package.json with the base's dependency fields; a shrinkwrap on either side is an error; `pull_request_target` is refused; the base is the commit the pull request was merged into for the checkout.

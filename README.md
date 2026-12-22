@@ -48,7 +48,7 @@ Requirements: Linux (or WSL2), Go 1.22, `bwrap`, `strace`, Node and npm in a too
 ```yaml
 on:
   pull_request:
-    paths: [package-lock.json]
+    paths: [package-lock.json, npm-shrinkwrap.json]
 permissions:
   contents: read
   pull-requests: write
@@ -63,8 +63,9 @@ jobs:
       - uses: whatDeepak/behaviordiff@main
 ```
 
-It reads the old lockfile and `package.json` from the pull request's base commit, runs the pull request's tests against both, writes the report to the job summary and one pull request comment, and fails the job when behavior was added or the result is inconclusive. Inputs: `project`, `subdir`, `test-command`, `runs`, `jobs`, `comment`, `fail-on-findings` and others in `action.yml`. `.github/workflows/demo.yml` runs it on a fixture.
+It reads the old lockfile and `package.json` from the base commit, runs the pull request's scripts and tests against both sets of dependencies, writes the report to the job summary and one pull request comment, and fails the job when behavior was added or the result is inconclusive. Inputs: `project`, `subdir`, `test-command`, `runs`, `jobs`, `comment`, `fail-on-findings` and others in `action.yml`. `.github/workflows/demo.yml` runs it on a fixture.
 
+- Projects with an `npm-shrinkwrap.json` are refused.
 - Use `pull_request`, never `pull_request_target`. Pull requests from forks get a read-only token, so only the job summary has the report.
 - A pull request can edit the workflow that runs on it, so this informs a reviewer; it is not a gate a hostile author cannot change.
 - On GitHub-hosted Ubuntu 24.04 the action adds an AppArmor profile that lets `/usr/bin/bwrap` create user namespaces. On a self-hosted runner it changes no system settings and stops with an error if they are restricted.

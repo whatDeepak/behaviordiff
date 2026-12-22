@@ -133,3 +133,26 @@ func TestDefaultCacheIsNotSharedBetweenSides(t *testing.T) {
 		t.Fatalf("caches %v", caches)
 	}
 }
+
+// Both sides must run the head's scripts and config; only the dependencies come from the base.
+func TestBothSidesRunTheHeadsTests(t *testing.T) {
+	o, _ := setup(t, 0)
+	write(t, filepath.Join(filepath.Dir(o.Base), "package.json"), `{"dependencies":{"a":"1"},"scripts":{"test":"old"}}`)
+	write(t, filepath.Join(filepath.Dir(o.Head), "package.json"), `{"dependencies":{"a":"2"},"devDependencies":{"b":"1"},"scripts":{"test":"new"}}`)
+	inner := o.run
+	var mu sync.Mutex
+	seen := map[string]string{}
+	o.run = func(ctx context.Context, ro runner.Options) (runner.Meta, error) {
+		b, _ := os.ReadFile(ro.Overlay["package.json"])
+		mu.Lock()
+		seen[filepath.Base(filepath.Dir(ro.OutDir))] = strings.Join(strings.Fields(string(b)), "")
+		mu.Unlock()
+		return inner(ctx, ro)
+	}
+	if _, err := Run(context.Background(), o); err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"dependencies":{"a":"1"},"scripts":{"test":"new"}}`; seen["old"] != want {
+		t.Errorf("old side package.json %s, want %s", seen["old"], want)
+	}
+}

@@ -64,6 +64,12 @@ func TestRunScript(t *testing.T) {
 	if o, r := run(base); !strings.Contains(o, "exit-code=1") || !strings.Contains(r, "process_exec") {
 		t.Errorf("bump: %q %q", o, r)
 	}
+	// npm prefers a shrinkwrap, so comparing package-lock.json would be a false clean.
+	os.WriteFile(filepath.Join(repo, "app", "npm-shrinkwrap.json"), []byte("{}"), 0o644)
+	if o, r := run(base); !strings.Contains(o, "exit-code=2") || !strings.Contains(r, "shrinkwrap") {
+		t.Errorf("shrinkwrap: %q %q", o, r)
+	}
+	os.Remove(filepath.Join(repo, "app", "npm-shrinkwrap.json"))
 	if o, r := run("main"); !strings.Contains(o, "exit-code=2") || !strings.Contains(r, "Did not run") {
 		t.Errorf("bad ref: %q %q", o, r)
 	}
@@ -82,15 +88,18 @@ func TestCommentScript(t *testing.T) {
 	run := func(fake string) (string, string) {
 		os.Remove(log)
 		os.WriteFile(filepath.Join(d, "gh"), []byte("#!/bin/bash\necho \"$*\" >>"+log+"\n"+fake), 0o755)
-		out := sh(t, d, []string{"PATH=" + d + ":" + os.Getenv("PATH"), "BD_PR=7", "BD_REPORT=" + report, "GITHUB_REPOSITORY=o/r", "GH_TOKEN=x"}, "bash", script)
+		out := sh(t, d, []string{"PATH=" + d + ":" + os.Getenv("PATH"), "BD_PR=7", "BD_KEY=app/", "BD_REPORT=" + report, "GITHUB_REPOSITORY=o/r", "GH_TOKEN=x"}, "bash", script)
 		calls, _ := os.ReadFile(log)
 		return out, string(calls)
 	}
-	if _, calls := run("case \"$*\" in *--paginate*) echo 42;; esac"); !strings.Contains(calls, "PATCH repos/o/r/issues/comments/42") {
+	if _, calls := run("case \"$*\" in *--paginate*) echo 42;; esac"); !strings.Contains(calls, "behaviordiff:app/") || !strings.Contains(calls, "PATCH repos/o/r/issues/comments/42") {
 		t.Errorf("update: %s", calls)
 	}
 	if _, calls := run("true"); !strings.Contains(calls, "POST repos/o/r/issues/7/comments") {
 		t.Errorf("create: %s", calls)
+	}
+	if _, calls := run("case \"$*\" in *--paginate*) exit 1;; esac"); strings.Contains(calls, "POST") {
+		t.Errorf("a failed listing must not create a second comment: %s", calls)
 	}
 	if out, _ := run("case \"$*\" in *POST*) exit 1;; esac"); !strings.Contains(out, "::warning::") {
 		t.Errorf("read-only token: %s", out)

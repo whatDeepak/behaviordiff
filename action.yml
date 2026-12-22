@@ -41,6 +41,13 @@ outputs:
 runs:
   using: composite
   steps:
+    # pull_request_target would run a fork's code in a job that holds secrets and a write token.
+    - name: Refuse pull_request_target
+      if: github.event_name == 'pull_request_target'
+      shell: bash
+      run: |
+        echo "::error::behaviordiff runs the pull request's code; use the pull_request event"
+        exit 1
     - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
         go-version-file: ${{ github.action_path }}/go.mod
@@ -66,6 +73,8 @@ runs:
         BD_TEST_COMMAND: ${{ inputs.test-command }}
         BD_RUNS: ${{ inputs.runs }}
         BD_JOBS: ${{ inputs.jobs }}
+        BD_PR_BASE: ${{ github.event.pull_request.base.sha }}
+        BD_PR_HEAD: ${{ github.event.pull_request.head.sha }}
       run: bash "$GITHUB_ACTION_PATH/action/run.sh"
     # The token is only given to this step, never to the one that runs the project's tests.
     - name: Comment on the pull request
@@ -74,6 +83,7 @@ runs:
       env:
         GH_TOKEN: ${{ inputs.github-token }}
         BD_PR: ${{ github.event.pull_request.number }}
+        BD_KEY: ${{ inputs.project }}/${{ inputs.subdir }}
         BD_REPORT: ${{ steps.check.outputs.report }}
       run: bash "$GITHUB_ACTION_PATH/action/comment.sh"
     - name: Result

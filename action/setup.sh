@@ -7,7 +7,9 @@ sudo apt-get install -y -qq bubblewrap strace >/dev/null
 
 # Ubuntu 24.04 stops unprivileged programs from creating user namespaces, which bubblewrap needs.
 # Allow it for /usr/bin/bwrap only, and only on GitHub's throwaway runners.
-if [ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" = 1 ]; then
+# A runner that already lets bwrap work needs no change.
+if ! bwrap --unshare-user --unshare-net --ro-bind / / true 2>/dev/null &&
+  [ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" = 1 ]; then
   if [ "${RUNNER_KIND:-}" != github-hosted ]; then
     echo "::error::unprivileged user namespaces are restricted; allow them for /usr/bin/bwrap on this runner"
     exit 1
