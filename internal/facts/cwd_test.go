@@ -112,3 +112,44 @@ func TestChildGoneBeforeTheForkReturns(t *testing.T) {
 		t.Errorf("missing writes under $HOME: %v", got)
 	}
 }
+
+// Only a process that is really new can be taken for the child of a pending call.
+func TestPairingTakesOnlyNewProcesses(t *testing.T) {
+	cases := []struct{ name, trace string }{
+		{"child already named by another fork", `100 chdir("/home/sandbox") = 0
+200 chdir("/work") = 0
+200 vfork( <unfinished ...>
+100 fork() = 3 /* 101 in strace's PID NS */
+101 getpid() = 3
+300 +++ exited with 0 +++
+200 <... vfork resumed>) = 4
+101 unlink(".bashrc") = 0
+`},
+		{"child seen before its own fork returns", `100 chdir("/home/sandbox") = 0
+200 chdir("/work") = 0
+200 vfork( <unfinished ...>
+100 fork( <unfinished ...>
+101 getpid() = 3
+100 <... fork resumed>) = 3 /* 101 in strace's PID NS */
+200 <... vfork resumed>) = 4
+101 unlink(".bashrc") = 0
+`},
+		{"main thread after a superseding exec", `100 chdir("/home/sandbox") = 0
+200 chdir("/work") = 0
+200 vfork( <unfinished ...>
+100 +++ superseded by execve in pid 101 +++
+100 <... execve resumed>) = 0
+300 +++ exited with 0 +++
+200 <... vfork resumed>) = 4
+100 unlink(".bashrc") = 0
+`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := extract(t, c.trace)
+			if !has(got, PersistenceWrite, "$HOME/.bashrc") {
+				t.Errorf("missing the write to $HOME/.bashrc: %v", got)
+			}
+		})
+	}
+}
