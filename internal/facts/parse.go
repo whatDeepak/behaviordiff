@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"io"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -16,10 +17,22 @@ type Event struct {
 	Args  string
 	Ret   string
 	Errno string
+	// Guessed marks a process creation whose child was paired by order of appearance.
+	Guessed bool
+}
+
+// ambiguousCall is an event ParseTrace adds when it cannot tell which call started a process.
+const ambiguousCall = "ambiguous"
+
+// Ambiguous reports whether the trace left open which process started which, so that relative paths
+// may have been resolved against the wrong directory or not at all.
+func Ambiguous(events []Event) bool {
+	return slices.ContainsFunc(events, func(e Event) bool { return e.Call == ambiguousCall })
 }
 
 var (
-	lineRe       = regexp.MustCompile(`^(\d+)\s+([a-z_0-9]+)\((.*)\)\s+=\s+(-?\d+|0x[0-9a-f]+|\?)(?:\s+([A-Z][A-Z0-9_]+))?`)
+	lineRe       = regexp.MustCompile(`^(\d+)\s+([a-z_0-9]+)\((.*)\)\s+=\s+(-?\d+|0x[0-9a-f]+|\?)(?:\s+/\* (\d+) in strace's PID NS \*/)?(?:\s+([A-Z][A-Z0-9_]+))?`)
+	forkRe       = regexp.MustCompile(`^\d+\s+(?:clone3?|v?fork)\(`)
 	unfinishedRe = regexp.MustCompile(`^(\d+)\s+(.*)\s<unfinished \.\.\.>$`)
 	resumedRe    = regexp.MustCompile(`^(\d+)\s+<\.\.\. [a-z_0-9]+ resumed>(.*)$`)
 	// retPathRe matches the path strace -y appends to a returned descriptor. A directory name in it can
@@ -32,12 +45,48 @@ func ParseTrace(r io.Reader) ([]Event, error) {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 1<<20), 16<<20)
 	pending := map[int]string{}
+	// A new process can run before the call that created it returns, so that call takes its place in
+	// the order where it started.
+	slots := map[int]int{}
+	// strace cannot translate the returned pid of a child that is already gone. Such a child is paired
+	// with its call after the whole trace is read, because a later line may name it for another call.
+	seen := map[int]bool{}
+	type appearance struct { // one lifetime of a pid number
+		pid           int
+		calls         []int // places in out of the calls pending when it appeared
+		named, exited bool
+	}
+	last := map[int]int{} // pid to its latest appearance
+	var appeared []appearance
+	untranslated := map[int]bool{} // places in out of successful calls with no translated pid
 	var out []Event
 	for sc.Scan() {
 		line := sc.Text()
+		if f := strings.Fields(line); len(f) > 1 {
+			if pid, err := strconv.Atoi(f[0]); err == nil {
+				if !seen[pid] && len(slots) > 0 {
+					n := appearance{pid: pid}
+					for _, i := range slots {
+						n.calls = append(n.calls, i)
+					}
+					last[pid] = len(appeared)
+					appeared = append(appeared, n)
+				}
+				// An exit frees the pid for reuse. "superseded" does not: that pid lives on.
+				seen[pid] = !(len(f) > 2 && f[1] == "+++" && (f[2] == "exited" || f[2] == "killed"))
+				if k, ok := last[pid]; ok && !seen[pid] {
+					appeared[k].exited = true
+				}
+			}
+		}
 		if m := unfinishedRe.FindStringSubmatch(line); m != nil {
 			pid, _ := strconv.Atoi(m[1])
 			pending[pid] = m[1] + " " + m[2]
+			delete(slots, pid)
+			if forkRe.MatchString(line) {
+				slots[pid] = len(out)
+				out = append(out, Event{})
+			}
 			continue
 		}
 		if m := resumedRe.FindStringSubmatch(line); m != nil {
@@ -54,7 +103,63 @@ func ParseTrace(r io.Reader) ([]Event, error) {
 			continue
 		}
 		pid, _ := strconv.Atoi(m[1])
-		out = append(out, Event{PID: pid, Call: m[2], Args: m[3], Ret: m[4], Errno: m[5]})
+		e := Event{PID: pid, Call: m[2], Args: m[3], Ret: m[4], Errno: m[6]}
+		if m[5] != "" { // the call returned a pid as seen inside the sandbox; lines carry this one
+			e.Ret = m[5]
+			if forkRe.MatchString(line) { // this child has a parent
+				child, _ := strconv.Atoi(m[5])
+				// The name belongs to the child's current lifetime: one that appeared during this
+				// call, or else one still to appear.
+				k, ok := last[child]
+				i, split := slots[pid]
+				if ok && split && slices.Contains(appeared[k].calls, i) {
+					appeared[k].named = true
+					seen[child] = !appeared[k].exited
+				} else {
+					seen[child] = true
+				}
+			}
+		}
+		if i, ok := slots[pid]; ok {
+			delete(slots, pid)
+			if m[5] == "" && e.Errno == "" {
+				untranslated[i] = true
+			}
+			out[i] = e
+			continue
+		}
+		out = append(out, e)
+	}
+	for _, i := range slots { // calls that never returned could have started a child too
+		untranslated[i] = true
+	}
+	ambiguous := false
+	paired := map[int]bool{}
+	for _, n := range appeared {
+		if n.named {
+			continue
+		}
+		var calls []int
+		for _, i := range n.calls {
+			if untranslated[i] {
+				calls = append(calls, i)
+			}
+		}
+		switch {
+		case len(calls) == 0: // not the child of a pending call
+		case len(calls) > 1 || paired[calls[0]] || out[calls[0]].Call == "":
+			ambiguous = true
+		default:
+			i := calls[0]
+			paired[i] = true
+			out[i].Ret, out[i].Guessed = strconv.Itoa(n.pid), true
+			// A guessed child gets its own copy of the directory. If it should have shared it, a
+			// chdir on either side would be lost, so the trace cannot be trusted.
+			ambiguous = ambiguous || strings.Contains(bare(out[i].Args), "CLONE_FS")
+		}
+	}
+	if ambiguous {
+		out = append(out, Event{Call: ambiguousCall})
 	}
 	return out, sc.Err()
 }

@@ -74,8 +74,10 @@ func Args(c Config) []string {
 // sandbox, so package code cannot touch it, and records failed network attempts too.
 func StraceArgs(traceFile string, bwrapPath string, c Config) []string {
 	a := []string{
-		"-f", "-y", "-s", "512", "-o", traceFile, // -y: paths behind directory descriptors
-		"-e", "trace=%process,%network,%file",
+		// -y shows the paths behind descriptors. --decode-pids=pidns adds the outer pid to each pid the
+		// sandbox's own namespace returns.
+		"-f", "-y", "--decode-pids=pidns", "-s", "512", "-o", traceFile,
+		"-e", "trace=%process,%network,%file,fchdir,unshare",
 		"--", bwrapPath,
 	}
 	return append(a, Args(c)...)
