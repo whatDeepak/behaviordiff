@@ -261,3 +261,30 @@ All four criteria are met on the re-run. The thresholds were not changed.
 - The two rules (versions in argv, `--conditions` order) were written after seeing the three v0 flags, so 0 of 20 is not a blind result. Only 13 of 20 bumps are conclusive; 7 are not (sinon's tracing flake, b08, b10), and the false-flag count says nothing about them. Sinon failed 21 of 50 runs this time (13 of 50 on Day 6), counted from the exit codes in the table.
 - Stripping versions from argv means a package that swaps itself for another version of the same executable is no longer visible in exec argv. The fixtures do not test that case.
 - Detection is not blind (rules 6 and 8 were shaped by the fixtures' own traces), and fx-conditional has no negative control. The sample is 20 bumps from 7 projects and 5 fixtures written by me.
+
+## Trial on ten public projects (2026-12-22 to 23)
+
+One real lockfile change per project: the newest non-merge commit that changed an installed version, a rule fixed before any run. Each side ran 5 times, one at a time, with `--timeout 15m`. The build included the two copy fixes on `fix/copy-tree` (executable bit, nested `node_modules` fixtures).
+
+"Loaded" is how many changed lockfile entries in the new lockfile had a file opened or executed in the first new run, not counting `package.json` and directory listings.
+
+| Project | Changed entries | Loaded | Result | Time |
+| --- | --- | --- | --- | --- |
+| koa | 8 | 3 | nothing added | 9.5 min |
+| commander.js | 28 | 0 | nothing added | 3 min |
+| mocha | 1 | 0 | nothing added | 6.5 min |
+| yargs | 16 (all removals) | none to load | nothing added | 6 min |
+| hexo | 1 | 0 | nothing added | 9 min |
+| stylelint | 2 | 0 | nothing added | not measured (machine suspended) |
+| winston | 1 | 1 | inconclusive: 2 suites fail in every run, both sides | 15 min |
+| axios | 23 | 4 | inconclusive: tests fail in every run, both sides; some need the network | 18 min |
+| nodemailer | 2 | 2 | no result: the two runs made both hit 15 min; stopped by hand | - |
+| Leaflet | 49 | - | not run: tests need a downloaded browser | - |
+
+No project reported an added behavior.
+
+### What this shows
+- **Only koa is a clean result that means something.** Four projects reported "nothing added" although the tests never loaded a changed package, and yargs only removed packages. The report does not say this.
+- **The sample leans to dev dependencies.** Only winston's change had a non-dev entry.
+- **Random names cannot be flagged.** koa (`bench-test-XXXXXX` directories) and axios (a vitest token file) had facts that differ on every run. With those names replaced, old and new sets were identical. A real added behavior with a random part in its name would be listed as unstable and not flagged.
+- Why winston and nodemailer fail or hang is not confirmed. Tracing overhead and the offline sandbox are the suspects.
