@@ -58,7 +58,8 @@ func ParseTrace(r io.Reader) ([]Event, error) {
 						born[parent] = pid
 					}
 				}
-				seen[pid] = f[1] != "+++" // an exit frees the pid for reuse
+				// An exit frees the pid for reuse. "superseded" does not: that pid lives on.
+				seen[pid] = !(len(f) > 2 && f[1] == "+++" && (f[2] == "exited" || f[2] == "killed"))
 			}
 		}
 		if m := unfinishedRe.FindStringSubmatch(line); m != nil {
@@ -99,6 +100,15 @@ func ParseTrace(r io.Reader) ([]Event, error) {
 		e := Event{PID: pid, Call: m[2], Args: m[3], Ret: m[4], Errno: m[6]}
 		if m[5] != "" { // the call returned a pid as seen inside the sandbox; lines carry this one
 			e.Ret = m[5]
+			if forkRe.MatchString(line) { // this child has a parent
+				child, _ := strconv.Atoi(m[5])
+				seen[child] = true
+				for parent, c := range born {
+					if c == child {
+						delete(born, parent)
+					}
+				}
+			}
 		}
 		if i, ok := slots[pid]; ok {
 			delete(slots, pid)
