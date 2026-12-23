@@ -19,7 +19,8 @@ type Event struct {
 }
 
 var (
-	lineRe       = regexp.MustCompile(`^(\d+)\s+([a-z_0-9]+)\((.*)\)\s+=\s+(-?\d+|0x[0-9a-f]+|\?)(?:\s+([A-Z][A-Z0-9_]+))?`)
+	lineRe       = regexp.MustCompile(`^(\d+)\s+([a-z_0-9]+)\((.*)\)\s+=\s+(-?\d+|0x[0-9a-f]+|\?)(?:\s+/\* (\d+) in strace's PID NS \*/)?(?:\s+([A-Z][A-Z0-9_]+))?`)
+	forkRe       = regexp.MustCompile(`^\d+\s+(?:clone3?|v?fork)\(`)
 	unfinishedRe = regexp.MustCompile(`^(\d+)\s+(.*)\s<unfinished \.\.\.>$`)
 	resumedRe    = regexp.MustCompile(`^(\d+)\s+<\.\.\. [a-z_0-9]+ resumed>(.*)$`)
 	// retPathRe matches the path strace -y appends to a returned descriptor. A directory name in it can
@@ -32,12 +33,20 @@ func ParseTrace(r io.Reader) ([]Event, error) {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 1<<20), 16<<20)
 	pending := map[int]string{}
+	// A new process can run before the call that created it returns, so that call takes its place in
+	// the order where it started.
+	slots := map[int]int{}
 	var out []Event
 	for sc.Scan() {
 		line := sc.Text()
 		if m := unfinishedRe.FindStringSubmatch(line); m != nil {
 			pid, _ := strconv.Atoi(m[1])
 			pending[pid] = m[1] + " " + m[2]
+			delete(slots, pid)
+			if forkRe.MatchString(line) {
+				slots[pid] = len(out)
+				out = append(out, Event{})
+			}
 			continue
 		}
 		if m := resumedRe.FindStringSubmatch(line); m != nil {
@@ -54,7 +63,16 @@ func ParseTrace(r io.Reader) ([]Event, error) {
 			continue
 		}
 		pid, _ := strconv.Atoi(m[1])
-		out = append(out, Event{PID: pid, Call: m[2], Args: m[3], Ret: m[4], Errno: m[5]})
+		e := Event{PID: pid, Call: m[2], Args: m[3], Ret: m[4], Errno: m[6]}
+		if m[5] != "" { // the call returned a pid as seen inside the sandbox; lines carry this one
+			e.Ret = m[5]
+		}
+		if i, ok := slots[pid]; ok {
+			delete(slots, pid)
+			out[i] = e
+			continue
+		}
+		out = append(out, e)
 	}
 	return out, sc.Err()
 }

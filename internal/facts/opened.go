@@ -7,20 +7,46 @@ import (
 	"strings"
 )
 
-// cwds follows each process's working directory, which relative paths in a trace depend on.
-type cwds map[int]string
+// cwds follows each process's working directory, which relative paths in a trace depend on. Threads
+// share one directory, so they point at the same string.
+type cwds map[int]*string
+
+func (c cwds) of(pid int) *string {
+	if c[pid] == nil {
+		c[pid] = new(string)
+	}
+	return c[pid]
+}
+
+// own gives pid its own copy of the directory of from.
+func (c cwds) own(pid, from int) {
+	d := *c.of(from)
+	c[pid] = &d
+}
 
 func (c cwds) follow(e Event) {
 	switch e.Call {
 	case "clone", "clone3", "fork", "vfork":
 		if n, err := strconv.Atoi(e.Ret); err == nil && n > 0 {
-			c[n] = c[e.PID]
+			if strings.Contains(bare(e.Args), "CLONE_FS") {
+				c[n] = c.of(e.PID)
+			} else {
+				c.own(n, e.PID)
+			}
+		}
+	case "execve", "execveat": // a new program no longer shares its directory
+		if e.Ret == "0" {
+			c.own(e.PID, e.PID)
 		}
 	case "chdir":
 		if a := pathArgs(e.Args); len(a) > 0 && e.Errno == "" {
 			if p, ok := c.resolve(e.PID, a[0]); ok {
-				c[e.PID] = p
+				*c.of(e.PID) = p
 			}
+		}
+	case "fchdir":
+		if m := tokenRe.FindStringSubmatch(e.Args); m != nil && e.Errno == "" && strings.HasPrefix(m[3], "/") {
+			*c.of(e.PID) = unescape(m[3])
 		}
 	}
 }
@@ -33,7 +59,7 @@ func (c cwds) resolve(pid int, a pathArg) (string, bool) {
 	}
 	dir := a.dir
 	if dir == "" && (a.fd == "" || a.fd == "AT_FDCWD") {
-		dir = c[pid]
+		dir = *c.of(pid)
 	}
 	if a.path == "" || !strings.HasPrefix(dir, "/") {
 		return "", false
