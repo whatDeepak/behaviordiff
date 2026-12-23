@@ -101,6 +101,11 @@ func ParseTrace(r io.Reader) ([]Event, error) {
 			thread, _ := strconv.Atoi(m[2])
 			if head, ok := pending[thread]; ok {
 				delete(pending, thread)
+				// The thread's number is free now, as after an exit.
+				seen[thread] = false
+				if k, ok := last[thread]; ok {
+					appeared[k].exited = true
+				}
 				// If the main thread was starting a process, that call never returns, but the
 				// process may exist and still needs to be paired with it.
 				if i, ok := slots[pid]; ok {

@@ -36,8 +36,11 @@ func (c cwds) follow(e Event) {
 		}
 	case supersededCall:
 		// An unknown directory must not erase the one the threads shared.
-		if thread, err := strconv.Atoi(e.Ret); err == nil && *c.of(thread) != "" {
-			c.own(e.PID, thread)
+		if thread, err := strconv.Atoi(e.Ret); err == nil {
+			if *c.of(thread) != "" {
+				c.own(e.PID, thread)
+			}
+			delete(c, thread) // its number can be given to a new process
 		}
 	case "unshare": // the caller stops sharing its directory
 		if f := bare(e.Args); e.Ret == "0" && (strings.Contains(f, "CLONE_FS") || strings.Contains(f, "CLONE_NEWNS") || strings.Contains(f, "CLONE_NEWUSER")) {
