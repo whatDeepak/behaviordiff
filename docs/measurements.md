@@ -306,5 +306,16 @@ Build `d211279` (`fix/unresolved-paths`), the same lockfile changes as above, 2 
 
 None of the 32 runs was marked, and nothing added was reported. Two runs per side is too few to read the results as verdicts on the projects. nodemailer and Leaflet were not run, for the same reasons as before.
 
-### Known gap, not tested
-File and network operations made through `io_uring` are not system calls that strace records, and the sandbox does not block `io_uring`. A package with native code could write or connect that way without any fact being recorded.
+### Ways around the trace (checked 2026-12-23)
+
+Tried inside the sandbox with test code of our own.
+
+| Way | Recorded before | Now |
+| --- | --- | --- |
+| Mount the fake home under `/work` in a nested user namespace | no | blocked |
+| `io_uring` (`io_uring_setup` succeeded; a hidden file operation itself was not shown) | no | blocked |
+| Read and write the fake home through `/proc/self/root/...` | no | **open** |
+| A child started with `CLONE_UNTRACED` | no | **open** |
+| A symlink to the fake home under `/work` | only the link's creation | **open** |
+
+Node with `UV_USE_IO_URING=1` still wrote through ordinary calls. koa and axios gave the same results and verdicts with the two blocks in place (2 runs per side; axios fails 3 or 4 tests in every run, with or without them).
