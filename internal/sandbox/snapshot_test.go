@@ -21,7 +21,7 @@ func TestSnapshotReportsWhatChanged(t *testing.T) {
 		must(write(at(p), "abc", 0o644))
 	}
 	must(os.Symlink("same", at("link")))
-	before, err := TakeSnapshot(home, nil)
+	before, err := TakeSnapshot(home)
 	must(err)
 
 	must(os.WriteFile(at("edited"), []byte("abd"), 0o644))
@@ -37,7 +37,7 @@ func TestSnapshotReportsWhatChanged(t *testing.T) {
 	must(write(at(".npm/log"), "x", 0o644))
 	must(os.Mkdir(at("empty"), 0o755))
 
-	after, err := TakeSnapshot(home, before)
+	after, err := TakeSnapshot(home)
 	must(err)
 	want := []string{"edited", "gone", "grown", "link", "linked", "mode", "new/deep", "pipe"}
 	if got := Changed(before, after, true); !slices.Equal(got, want) {
@@ -50,7 +50,7 @@ func TestSnapshotSaysWhenItIsIncomplete(t *testing.T) {
 	if err := write(filepath.Join(home, "hidden/.bashrc"), "x", 0o644); err != nil {
 		t.Fatal(err)
 	}
-	before, err := TakeSnapshot(home, nil)
+	before, err := TakeSnapshot(home)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func TestSnapshotSaysWhenItIsIncomplete(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.Chmod(filepath.Join(home, "hidden"), 0o755)
-	after, err := TakeSnapshot(home, before)
+	after, err := TakeSnapshot(home)
 	if os.Geteuid() != 0 && err == nil {
 		t.Error("an unreadable folder was not reported")
 	}

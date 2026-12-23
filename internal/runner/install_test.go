@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"behaviordiff/internal/sandbox"
 )
 
 // installRun runs a project with one local dependency whose postinstall writes DEP-RAN, plus the
@@ -116,5 +118,24 @@ func TestWaitingAddsNoProcessOfItsOwn(t *testing.T) {
 	dir, _ := installRun(t, map[string]string{"dep/package.json": `{"name":"dep","version":"1.0.0","scripts":{"postinstall":"(read x < /dev/zero & p=$!; node -e \"setTimeout(()=>{},800)\"; kill $p) &"}}`})
 	if strings.Contains(output(t, dir, "trace-install.txt"), `["sleep"`) {
 		t.Error("the wait ran sleep")
+	}
+}
+
+// A file the install scripts left and the tests did not touch is not a change of the tests'.
+func TestAnUntouchedInstallFileIsNotCountedTwice(t *testing.T) {
+	home, out := t.TempDir(), t.TempDir()
+	before, err := sandbox.TakeSnapshot(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(home, ".profile"), []byte("x"), 0o644)
+	if before, err = compareHome(home, before, filepath.Join(out, installHomeChangesFile)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = compareHome(home, before, filepath.Join(out, homeChangesFile)); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := ReadHomeChanges(out); err != nil || len(c.Paths) != 0 {
+		t.Errorf("%v %v", c.Paths, err)
 	}
 }

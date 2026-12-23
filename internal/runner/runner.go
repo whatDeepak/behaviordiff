@@ -125,7 +125,7 @@ func readChanges(name string) (HomeChanges, error) {
 
 // compareHome writes to name what differs in home since before, and returns the home as it is now.
 func compareHome(home string, before sandbox.Snapshot, name string) (sandbox.Snapshot, error) {
-	after, serr := sandbox.TakeSnapshot(home, before)
+	after, serr := sandbox.TakeSnapshot(home)
 	changes := HomeChanges{Paths: sandbox.Changed(before, after, serr == nil)}
 	if serr != nil {
 		changes.Incomplete = serr.Error()
@@ -248,7 +248,7 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 	m.PrefetchOK = true
 
 	// Taken after the prefetch, and again between the phases, so that each shows only its own changes.
-	before, err := sandbox.TakeSnapshot(home, nil)
+	before, err := sandbox.TakeSnapshot(home)
 	if err != nil {
 		return m, fmt.Errorf("snapshot of the fake home: %w", err)
 	}

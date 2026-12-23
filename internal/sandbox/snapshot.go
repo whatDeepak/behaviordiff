@@ -11,8 +11,13 @@ import (
 	"syscall"
 )
 
-// maxEntries bounds the walk of a home that package code has had write access to.
-const maxEntries = 10000
+// These bound the reading of a home that package code has had write access to. A file larger than
+// maxHashed is told apart by size alone: a script can leave a huge sparse one.
+const (
+	maxEntries   = 10000
+	maxHashed    = 16 << 20
+	maxHashedAll = 256 << 20
+)
 
 type entry struct {
 	mode fs.FileMode // type and permissions
@@ -25,10 +30,10 @@ type entry struct {
 // Folders are not listed, and neither is npm's cache.
 type Snapshot map[string]entry
 
-// TakeSnapshot reads home. It never follows a link and only opens regular files. Given the snapshot
-// from before the run, it hashes a file only if size and mode could still match, so a huge new file
-// costs nothing. An error means part of the home could not be read; the rest is still returned.
-func TakeSnapshot(home string, before Snapshot) (Snapshot, error) {
+// TakeSnapshot reads home. It never follows a link and only opens regular files. Which files it
+// hashes depends on the home alone, so any two snapshots compare. An error means part of the home
+// could not be read; the rest is still returned.
+func TakeSnapshot(home string) (Snapshot, error) {
 	s := Snapshot{}
 	var problem error
 	note := func(err error) {
@@ -36,7 +41,7 @@ func TakeSnapshot(home string, before Snapshot) (Snapshot, error) {
 			problem = err
 		}
 	}
-	n := 0
+	n, hashed := 0, int64(0)
 	err := filepath.WalkDir(home, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			note(err)
@@ -62,14 +67,15 @@ func TakeSnapshot(home string, before Snapshot) (Snapshot, error) {
 			return nil
 		}
 		e := entry{mode: info.Mode(), size: info.Size()}
-		old, had := before[rel]
 		switch {
 		case e.mode&fs.ModeSymlink != 0:
 			if e.link, err = os.Readlink(p); err != nil {
 				note(err)
 			}
-		case e.mode.IsRegular() && (before == nil || had && old.size == e.size && old.mode == e.mode):
-			if e.hash, err = hashFile(p, e.size); err != nil {
+		case e.mode.IsRegular() && e.size <= maxHashed:
+			if hashed += e.size; hashed > maxHashedAll {
+				note(fmt.Errorf("more than %d bytes to compare in the home", maxHashedAll))
+			} else if e.hash, err = hashFile(p, e.size); err != nil {
 				note(err)
 			}
 		}
@@ -103,9 +109,6 @@ func hashFile(p string, size int64) (sum [sha256.Size]byte, err error) {
 	return sum, nil
 }
 
-// Larger files are told apart by size alone: a script can leave a huge sparse one.
-const describeLimit = 16 << 20
-
 // Describe says what is at p without following a symlink there: absent, its mode and, for a regular
 // file, a hash of its content.
 func Describe(p string) string {
@@ -116,7 +119,7 @@ func Describe(p string) string {
 	if !info.Mode().IsRegular() {
 		return info.Mode().String()
 	}
-	if info.Size() > describeLimit {
+	if info.Size() > maxHashed {
 		return fmt.Sprintf("%s %d", info.Mode(), info.Size())
 	}
 	sum, err := hashFile(p, info.Size())
