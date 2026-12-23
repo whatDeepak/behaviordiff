@@ -57,3 +57,19 @@ func TestExecFromAThreadKeepsTheDirectory(t *testing.T) {
 		t.Errorf("opened %q", got)
 	}
 }
+
+// A thread that left the shared directory takes its own one to the program it executes.
+func TestExecFromAnUnsharedThreadKeepsItsDirectory(t *testing.T) {
+	got := extract(t, `100 chdir("/work") = 0
+100 clone3({flags=CLONE_VM|CLONE_FS|CLONE_THREAD}, 88) = 3 /* 101 in strace's PID NS */
+101 unshare(CLONE_FS) = 0
+101 chdir("/home/sandbox") = 0
+101 execve("/usr/bin/tool", ["tool"], 0x1 /* 3 vars */ <pid changed to 100 ...>
+100 +++ superseded by execve in pid 101 +++
+100 <... execve resumed>)             = 0
+100 unlink(".zshrc") = 0
+`)
+	if !has(got, PersistenceWrite, "$HOME/.zshrc") {
+		t.Errorf("missing the write to $HOME/.zshrc: %v", got)
+	}
+}

@@ -21,6 +21,9 @@ type Event struct {
 	Guessed bool
 }
 
+// supersededCall is an event ParseTrace adds when thread Ret takes over the process PID.
+const supersededCall = "superseded"
+
 // ambiguousCall is an event ParseTrace adds when it cannot tell which call started a process.
 const ambiguousCall = "ambiguous"
 
@@ -92,6 +95,8 @@ func ParseTrace(r io.Reader) ([]Event, error) {
 				delete(pending, thread)
 				delete(slots, pid) // whatever the main thread was doing never returns
 				pending[pid] = m[1] + strings.TrimPrefix(head, m[2])
+				// The program starts in the thread's directory, which it may not have shared.
+				out = append(out, Event{PID: pid, Call: supersededCall, Ret: m[2]})
 			}
 			continue
 		}
