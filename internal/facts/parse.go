@@ -55,11 +55,13 @@ func ParseTrace(r io.Reader) ([]Event, error) {
 	slots := map[int]int{}
 	// strace cannot translate the returned pid of a child that is already gone. Such a child is paired
 	// with its call after the whole trace is read, because a later line may name it for another call.
-	seen, named := map[int]bool{}, map[int]bool{}
-	type appearance struct {
-		pid   int
-		calls []int // places in out of the calls pending when it appeared
+	seen := map[int]bool{}
+	type appearance struct { // one lifetime of a pid number
+		pid           int
+		calls         []int // places in out of the calls pending when it appeared
+		named, exited bool
 	}
+	last := map[int]int{} // pid to its latest appearance
 	var appeared []appearance
 	untranslated := map[int]bool{} // places in out of successful calls with no translated pid
 	var out []Event
@@ -72,10 +74,14 @@ func ParseTrace(r io.Reader) ([]Event, error) {
 					for _, i := range slots {
 						n.calls = append(n.calls, i)
 					}
+					last[pid] = len(appeared)
 					appeared = append(appeared, n)
 				}
 				// An exit frees the pid for reuse. "superseded" does not: that pid lives on.
 				seen[pid] = !(len(f) > 2 && f[1] == "+++" && (f[2] == "exited" || f[2] == "killed"))
+				if k, ok := last[pid]; ok && !seen[pid] {
+					appeared[k].exited = true
+				}
 			}
 		}
 		if m := unfinishedRe.FindStringSubmatch(line); m != nil {
@@ -119,7 +125,16 @@ func ParseTrace(r io.Reader) ([]Event, error) {
 			e.Ret = m[5]
 			if forkRe.MatchString(line) { // this child has a parent
 				child, _ := strconv.Atoi(m[5])
-				seen[child], named[child] = true, true
+				// The name belongs to the child's current lifetime: one that appeared during this
+				// call, or else one still to appear.
+				k, ok := last[child]
+				i, split := slots[pid]
+				if ok && split && slices.Contains(appeared[k].calls, i) {
+					appeared[k].named = true
+					seen[child] = !appeared[k].exited
+				} else {
+					seen[child] = true
+				}
 			}
 		}
 		if i, ok := slots[pid]; ok {
@@ -138,7 +153,7 @@ func ParseTrace(r io.Reader) ([]Event, error) {
 	ambiguous := false
 	paired := map[int]bool{}
 	for _, n := range appeared {
-		if named[n.pid] {
+		if n.named {
 			continue
 		}
 		var calls []int
