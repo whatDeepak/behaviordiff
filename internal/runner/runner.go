@@ -1,6 +1,7 @@
 // Package runner does one traced run: copy the project to a scratch workspace, prefetch its
-// dependencies with install scripts disabled (network on, no package code runs), then run the test
-// command inside bubblewrap with no network, a fake HOME and strace around the whole sandbox.
+// dependencies with install scripts disabled (network on, no package code runs), then run those
+// scripts and the test command inside bubblewrap with no network, a fake HOME and strace around the
+// whole sandbox.
 package runner
 
 import (
@@ -30,6 +31,8 @@ type Options struct {
 	Timeout     time.Duration     // for the sandboxed test run, default 5 minutes
 	Overlay     map[string]string // workspace-relative path to host file that replaces it; "" removes it
 	KeepWork    bool              // keep ws/, home/ and prefetch-home/ after the run (default: delete them to save disk)
+	// SkipInstallScripts leaves out the traced `npm rebuild` that runs the dependencies' install scripts.
+	SkipInstallScripts bool
 }
 
 // applyOverlay replaces files in the workspace copy. The destination is removed first, so a symlink
@@ -64,16 +67,19 @@ func cleanWork(out string) {
 
 // Meta is written to meta.json next to the trace.
 type Meta struct {
-	Project     string    `json:"project"`
-	Subdir      string    `json:"subdir"`
-	TestCmd     []string  `json:"test_cmd"`
-	PrefetchOK  bool      `json:"prefetch_ok"`
-	ExitCode    int       `json:"exit_code"`
-	TimedOut    bool      `json:"timed_out"`
-	TraceBytes  int64     `json:"trace_bytes"`
-	Started     time.Time `json:"started"`
-	DurationMs  int64     `json:"duration_ms"`
-	CanaryPaths []string  `json:"canary_paths"`
+	Project    string   `json:"project"`
+	Subdir     string   `json:"subdir"`
+	TestCmd    []string `json:"test_cmd"`
+	PrefetchOK bool     `json:"prefetch_ok"`
+	ExitCode   int      `json:"exit_code"`
+	TimedOut   bool     `json:"timed_out"`
+	TraceBytes int64    `json:"trace_bytes"`
+	// The traced `npm rebuild` before the tests; its trace is trace-install.txt.
+	InstallExit     int       `json:"install_exit"`
+	InstallTimedOut bool      `json:"install_timed_out"`
+	Started         time.Time `json:"started"`
+	DurationMs      int64     `json:"duration_ms"`
+	CanaryPaths     []string  `json:"canary_paths"`
 }
 
 const basePath = "/usr/local/bin:/usr/bin:/bin"
@@ -224,55 +230,27 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 	for k, v := range can.Env {
 		env[k] = v
 	}
-	cfg := sandbox.Config{Workspace: ws, Home: home, ToolDirs: []string{toolRoot}, Subdir: o.Subdir, Env: env, Command: o.TestCmd, Untrusted: true}
-	strace, err := exec.LookPath("strace")
+	cfg := sandbox.Config{Workspace: ws, Home: home, ToolDirs: []string{toolRoot}, Subdir: o.Subdir, Env: env, Untrusted: true}
+	if !o.SkipInstallScripts {
+		// What the prefetch left out, run here instead: offline and traced. The flags outrank any
+		// .npmrc, so the project cannot switch its dependencies' scripts off or swap the shell.
+		cfg.Command = []string{npm, "rebuild", "--offline", "--foreground-scripts", "--ignore-scripts=false",
+			"--script-shell=/bin/sh", "--dangerously-allow-all-scripts", "--no-audit", "--no-fund"}
+		// A failure still leaves tests to run; it is recorded and makes the run inconclusive.
+		t, err := traced(ctx, out, "-install", bwrap, cfg, o.Timeout)
+		if err != nil {
+			return m, fmt.Errorf("install scripts: %w", err)
+		}
+		m.InstallExit, m.InstallTimedOut = t.exit, t.timedOut
+	}
+	cfg.Command = o.TestCmd
+	t, err := traced(ctx, out, "", bwrap, cfg, o.Timeout)
 	if err != nil {
 		return m, err
 	}
-	trace := filepath.Join(out, "trace.txt")
-	// Outside every sandbox mount, so package code cannot change what a later run loads.
-	filterPath := filepath.Join(out, "seccomp.bpf")
-	if err := os.WriteFile(filterPath, sandbox.Filter(), 0o644); err != nil {
-		return m, err
-	}
-	filter, err := os.Open(filterPath)
-	if err != nil {
-		return m, err
-	}
-	defer filter.Close()
-	tctx, cancel := context.WithTimeout(ctx, o.Timeout)
-	defer cancel()
-	cmd := exec.CommandContext(tctx, strace, sandbox.StraceArgs(trace, bwrap, cfg)...)
-	stdout, err := os.Create(filepath.Join(out, "stdout.txt"))
-	if err != nil {
-		return m, err
-	}
-	defer stdout.Close()
-	stderr, err := os.Create(filepath.Join(out, "stderr.txt"))
-	if err != nil {
-		return m, err
-	}
-	defer stderr.Close()
-	cmd.Stdout, cmd.Stderr = stdout, stderr
-	cmd.Env = []string{"PATH=" + basePath}
-	cmd.ExtraFiles = []*os.File{filter} // file descriptor 3
-	runErr := cmd.Run()
+	m.ExitCode, m.TimedOut, m.TraceBytes = t.exit, t.timedOut, t.traceBytes
 	m.DurationMs = time.Since(m.Started).Milliseconds()
-	m.TimedOut = errors.Is(tctx.Err(), context.DeadlineExceeded)
-	var ee *exec.ExitError
-	switch {
-	case runErr == nil:
-	case errors.As(runErr, &ee):
-		m.ExitCode = ee.ExitCode()
-	default:
-		return m, runErr
-	}
-	if st, err := os.Stat(trace); err == nil {
-		m.TraceBytes = st.Size()
-	}
-	if m.TraceBytes == 0 {
-		return m, errors.New("no trace was written: strace or bwrap did not start")
-	}
+
 	// The trace shows only the paths a call was given, so what lasts is also read from the home itself.
 	after, serr := sandbox.TakeSnapshot(home, before)
 	changes := HomeChanges{Paths: sandbox.Changed(before, after, serr == nil)}
@@ -288,6 +266,66 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 	}
 	mb, _ := json.MarshalIndent(m, "", "  ")
 	return m, os.WriteFile(filepath.Join(out, "meta.json"), append(mb, '\n'), 0o644)
+}
+
+type tracedResult struct {
+	exit       int
+	timedOut   bool
+	traceBytes int64
+}
+
+// traced runs cfg's command in the sandbox under strace, writing trace<suffix>.txt and the command's
+// output to stdout<suffix>.txt and stderr<suffix>.txt in out.
+func traced(ctx context.Context, out, suffix, bwrap string, cfg sandbox.Config, timeout time.Duration) (tracedResult, error) {
+	var r tracedResult
+	strace, err := exec.LookPath("strace")
+	if err != nil {
+		return r, err
+	}
+	trace := filepath.Join(out, "trace"+suffix+".txt")
+	// Outside every sandbox mount, so package code cannot change what is loaded.
+	filterPath := filepath.Join(out, "seccomp.bpf")
+	if err := os.WriteFile(filterPath, sandbox.Filter(), 0o644); err != nil {
+		return r, err
+	}
+	filter, err := os.Open(filterPath)
+	if err != nil {
+		return r, err
+	}
+	defer filter.Close()
+	tctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	cmd := exec.CommandContext(tctx, strace, sandbox.StraceArgs(trace, bwrap, cfg)...)
+	stdout, err := os.Create(filepath.Join(out, "stdout"+suffix+".txt"))
+	if err != nil {
+		return r, err
+	}
+	defer stdout.Close()
+	stderr, err := os.Create(filepath.Join(out, "stderr"+suffix+".txt"))
+	if err != nil {
+		return r, err
+	}
+	defer stderr.Close()
+	cmd.Stdout, cmd.Stderr = stdout, stderr
+	cmd.Env = []string{"PATH=" + basePath}
+	cmd.ExtraFiles = []*os.File{filter} // file descriptor 3
+	runErr := cmd.Run()
+	r.timedOut = errors.Is(tctx.Err(), context.DeadlineExceeded)
+	var ee *exec.ExitError
+	switch {
+	case runErr == nil:
+	case errors.As(runErr, &ee):
+		r.exit = ee.ExitCode()
+	default:
+		return r, runErr
+	}
+	if st, err := os.Stat(trace); err == nil {
+		r.traceBytes = st.Size()
+	}
+	if r.traceBytes == 0 {
+		return r, errors.New("no trace was written: strace or bwrap did not start")
+	}
+	return r, nil
 }
 
 func exists(path string) bool {

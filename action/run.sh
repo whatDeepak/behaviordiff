@@ -59,9 +59,11 @@ if [ -z "$base" ]; then
 fi
 
 read -r -a test_command <<<"${BD_TEST_COMMAND:-npm test}"
+options=()
+[ "${BD_INSTALL_SCRIPTS:-true}" != false ] || options+=(--no-install-scripts)
 code=0
 "$bd" check --project "$project" --subdir "${BD_SUBDIR:-}" --base "$base" --head "$head" --tool-root "$tool" \
-  --runs "${BD_RUNS:-5}" --jobs "${BD_JOBS:-1}" --out "$work/out" -- "${test_command[@]}" >"$report" || code=$?
+  --runs "${BD_RUNS:-5}" --jobs "${BD_JOBS:-1}" --out "$work/out" ${options[@]+"${options[@]}"} -- "${test_command[@]}" >"$report" || code=$?
 # Exit 3 with no run to blame and lockfiles that could be read means only that the tests never opened
 # a changed package. Anything that cannot be read keeps the stricter meaning.
 if [ "$code" = 3 ] && node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1]));

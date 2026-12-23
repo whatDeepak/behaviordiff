@@ -1,0 +1,7 @@
+{
+  "name": "fx-install-host",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": { "test": "node --test" },
+  "dependencies": { "fx-install": "file:../tarballs/fx-install-2.0.0.tgz" }
+}

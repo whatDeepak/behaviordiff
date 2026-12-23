@@ -3,6 +3,7 @@
 package check
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -67,20 +69,28 @@ func LoadRun(dir string) (fs []facts.Fact, reason string, err error) {
 	return fs, reason, err
 }
 
+// loadRun reads a run's traces and what it left in the fake home. The events returned are the test
+// run's only: coverage counts what the tests opened, and running an install script is not a test.
 func loadRun(dir string) (fs []facts.Fact, ev []facts.Event, reason string, err error) {
-	f, err := os.Open(filepath.Join(dir, "trace.txt"))
+	ev, err = readTrace(filepath.Join(dir, "trace.txt"))
 	if err != nil {
 		return nil, nil, "", err
 	}
-	defer f.Close()
-	ev, err = facts.ParseTrace(f)
-	if err != nil {
+	// Saved runs may have no install trace.
+	install, err := readTrace(filepath.Join(dir, "trace-install.txt"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, nil, "", err
 	}
+	var why []string
 	if b, err := os.ReadFile(filepath.Join(dir, "meta.json")); err == nil {
 		var m runner.Meta
-		if json.Unmarshal(b, &m) == nil && (m.ExitCode != 0 || m.TimedOut) {
-			reason = fmt.Sprintf("test exit %d, timed_out=%v", m.ExitCode, m.TimedOut)
+		if json.Unmarshal(b, &m) == nil {
+			if m.InstallExit != 0 || m.InstallTimedOut {
+				why = append(why, fmt.Sprintf("install scripts exit %d, timed_out=%v", m.InstallExit, m.InstallTimedOut))
+			}
+			if m.ExitCode != 0 || m.TimedOut {
+				why = append(why, fmt.Sprintf("test exit %d, timed_out=%v", m.ExitCode, m.TimedOut))
+			}
 		}
 	}
 	changes, err := runner.ReadHomeChanges(dir)
@@ -92,16 +102,17 @@ func loadRun(dir string) (fs []facts.Fact, ev []facts.Event, reason string, err 
 		written = append(written, path.Join(sandbox.HomeDir, p))
 	}
 	unresolved, first := 0, ""
-	fs = facts.Extract(ev, facts.Options{Home: sandbox.HomeDir, Work: sandbox.WorkDir, Written: written, Unresolved: func(call, path string) {
+	o := facts.Options{Home: sandbox.HomeDir, Work: sandbox.WorkDir, Written: written, Unresolved: func(call, path string) {
 		if unresolved++; unresolved == 1 {
 			first = fmt.Sprintf("%s %q", call, path)
 		}
-	}})
-	var why []string
-	if reason != "" {
-		why = append(why, reason)
+	}}
+	// Each trace is read on its own: the two sandboxes reuse the same process numbers.
+	fs = facts.Extract(ev, o)
+	if len(install) > 0 {
+		fs = union(fs, facts.Extract(install, o))
 	}
-	if facts.Ambiguous(ev) {
+	if facts.Ambiguous(ev) || facts.Ambiguous(install) {
 		why = append(why, "the trace does not show which process started which")
 	}
 	if changes.Incomplete != "" {
@@ -114,6 +125,24 @@ func loadRun(dir string) (fs []facts.Fact, ev []facts.Event, reason string, err 
 		reason = dir + ": " + strings.Join(why, "; ")
 	}
 	return fs, ev, reason, nil
+}
+
+func readTrace(name string) ([]facts.Event, error) {
+	f, err := os.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return facts.ParseTrace(f)
+}
+
+// union merges two sorted fact sets.
+func union(a, b []facts.Fact) []facts.Fact {
+	out := append(append([]facts.Fact{}, a...), b...)
+	slices.SortFunc(out, func(x, y facts.Fact) int {
+		return cmp.Or(strings.Compare(x.Type, y.Type), strings.Compare(x.Value, y.Value))
+	})
+	return slices.Compact(out)
 }
 
 // noSymlinks refuses a path reached through any symlink. In CI a pull request can plant one anywhere

@@ -24,8 +24,8 @@ func loadExpected(t *testing.T) map[string][]fact {
 	if err := json.Unmarshal(b, &m); err != nil {
 		t.Fatal(err)
 	}
-	if len(m) != 5 {
-		t.Fatalf("want 5 fixtures, got %d", len(m))
+	if len(m) != 6 {
+		t.Fatalf("want 6 fixtures, got %d", len(m))
 	}
 	return m
 }
@@ -86,6 +86,9 @@ func TestFixturesOnlyUseSafeHosts(t *testing.T) {
 	for fx := range loadExpected(t) {
 		for _, v := range []string{"v1", "v2"} {
 			src := read(t, fx, "src", v, "index.js")
+			if b, err := os.ReadFile(filepath.Join(fx, "src", v, "install.js")); err == nil {
+				src += string(b)
+			}
 			for _, ip := range ipRe.FindAllString(src, -1) {
 				if !strings.HasPrefix(ip, "203.0.113.") {
 					t.Errorf("%s/%s: IP %s outside 203.0.113.0/24", fx, v, ip)
