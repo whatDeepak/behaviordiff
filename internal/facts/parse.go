@@ -36,13 +36,34 @@ func ParseTrace(r io.Reader) ([]Event, error) {
 	// A new process can run before the call that created it returns, so that call takes its place in
 	// the order where it started.
 	slots := map[int]int{}
+	// seen and born name the child of a call whose returned pid strace could not translate: the
+	// process that first appeared while the call was running.
+	seen := map[int]bool{}
+	born := map[int]int{} // parent pid to child pid
 	var out []Event
 	for sc.Scan() {
 		line := sc.Text()
+		if f := strings.Fields(line); len(f) > 1 {
+			if pid, err := strconv.Atoi(f[0]); err == nil {
+				if !seen[pid] {
+					newest, parent := -1, 0
+					for p, i := range slots {
+						if _, taken := born[p]; !taken && i > newest {
+							newest, parent = i, p
+						}
+					}
+					if newest >= 0 {
+						born[parent] = pid
+					}
+				}
+				seen[pid] = f[1] != "+++" // an exit frees the pid for reuse
+			}
+		}
 		if m := unfinishedRe.FindStringSubmatch(line); m != nil {
 			pid, _ := strconv.Atoi(m[1])
 			pending[pid] = m[1] + " " + m[2]
 			delete(slots, pid)
+			delete(born, pid)
 			if forkRe.MatchString(line) {
 				slots[pid] = len(out)
 				out = append(out, Event{})
@@ -69,6 +90,10 @@ func ParseTrace(r io.Reader) ([]Event, error) {
 		}
 		if i, ok := slots[pid]; ok {
 			delete(slots, pid)
+			if child, ok := born[pid]; ok && m[5] == "" && e.Errno == "" {
+				e.Ret = strconv.Itoa(child)
+			}
+			delete(born, pid)
 			out[i] = e
 			continue
 		}
