@@ -34,7 +34,9 @@ func Ambiguous(events []Event) bool {
 }
 
 var (
-	lineRe       = regexp.MustCompile(`^(\d+)\s+([a-z_0-9]+)\((.*)\)\s+=\s+(-?\d+|0x[0-9a-f]+|\?)(?:\s+/\* (\d+) in strace's PID NS \*/)?(?:\s+([A-Z][A-Z0-9_]+))?`)
+	lineRe = regexp.MustCompile(`^(\d+)\s+([a-z_0-9]+)\((.*)\)\s+=\s+(-?\d+|0x[0-9a-f]+|\?)(?:\s+/\* (\d+) in strace's PID NS \*/)?(?:\s+([A-Z][A-Z0-9_]+))?`)
+	// cutOffRe reads the first half of a call that never returned.
+	cutOffRe     = regexp.MustCompile(`^\d+\s+([a-z_0-9]+)\((.*)$`)
 	forkRe       = regexp.MustCompile(`^\d+\s+(?:clone3?|v?fork)\(`)
 	unfinishedRe = regexp.MustCompile(`^(\d+)\s+(.*)\s<(?:unfinished|pid changed to \d+) \.\.\.>$`)
 	// supersededRe: a thread called execve, and the call returns under the main thread's pid.
@@ -99,7 +101,15 @@ func ParseTrace(r io.Reader) ([]Event, error) {
 			thread, _ := strconv.Atoi(m[2])
 			if head, ok := pending[thread]; ok {
 				delete(pending, thread)
-				delete(slots, pid) // whatever the main thread was doing never returns
+				// If the main thread was starting a process, that call never returns, but the
+				// process may exist and still needs to be paired with it.
+				if i, ok := slots[pid]; ok {
+					if c := cutOffRe.FindStringSubmatch(pending[pid]); c != nil {
+						out[i] = Event{PID: pid, Call: c[1], Args: c[2]}
+						untranslated[i] = true
+					}
+					delete(slots, pid)
+				}
 				pending[pid] = m[1] + strings.TrimPrefix(head, m[2])
 				// The program starts in the thread's directory, which it may not have shared.
 				out = append(out, Event{PID: pid, Call: supersededCall, Ret: m[2]})

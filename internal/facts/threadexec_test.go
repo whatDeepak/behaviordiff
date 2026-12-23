@@ -73,3 +73,36 @@ func TestExecFromAnUnsharedThreadKeepsItsDirectory(t *testing.T) {
 		t.Errorf("missing the write to $HOME/.zshrc: %v", got)
 	}
 }
+
+// The main thread's own call started the thread that execs, and never returns.
+func TestExecFromAThreadStillBeingCreated(t *testing.T) {
+	ev, err := ParseTrace(strings.NewReader(`100 chdir("/home/sandbox") = 0
+100 clone(child_stack=NULL, flags=CLONE_VM|CLONE_FS|CLONE_SIGHAND|CLONE_THREAD|CLONE_VFORK <unfinished ...>
+101 execve("/usr/bin/true", ["true"], 0x1 /* 3 vars */ <pid changed to 100 ...>
+100 +++ superseded by execve in pid 101 +++
+100 <... execve resumed>) = 0
+100 unlink(".bashrc") = 0
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := Extract(ev, opt); !has(got, PersistenceWrite, "$HOME/.bashrc") {
+		t.Errorf("missing the write to $HOME/.bashrc: %v", got)
+	}
+}
+
+// Another thread execs while the main thread is starting a process: that child lives on.
+func TestChildOfACallCutOffByExecKeepsTheDirectory(t *testing.T) {
+	got := extract(t, `100 chdir("/home/sandbox") = 0
+100 clone3({flags=CLONE_VM|CLONE_FS|CLONE_THREAD}, 88) = 3 /* 101 in strace's PID NS */
+100 vfork( <unfinished ...>
+200 getpid() = 4
+101 execve("/usr/bin/true", ["true"], 0x1 /* 3 vars */ <pid changed to 100 ...>
+100 +++ superseded by execve in pid 101 +++
+100 <... execve resumed>) = 0
+200 unlink(".bashrc") = 0
+`)
+	if !has(got, PersistenceWrite, "$HOME/.bashrc") {
+		t.Errorf("missing the write to $HOME/.bashrc: %v", got)
+	}
+}
