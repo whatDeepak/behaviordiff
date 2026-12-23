@@ -29,7 +29,8 @@ During the test run, `io_uring` is unavailable (work done through it would not b
 ### What it can't promise
 
 - Only what `strace` records is seen.
-- Deleting or renaming through a symlink made during the run, or through another descriptor's path under `/proc`, is not followed to the file's real name. Such a run is reported as inconclusive.
+- Changes to the fake home are read from the home itself after the run, however the files were named. A change that is undone before the run ends is seen only if the trace shows it.
+- A secret moved or linked to another name through a symlink or a `/proc` path, and then read there, is not reported.
 - There may be ways around the trace that nobody has found yet. A clean result is not proof that a package is safe.
 
 The prefetch refuses git dependencies (`--allow-git=none`, so npm 11.10 or later is required), runs inside bubblewrap (network on, only the run's workspace, npm cache and tool root visible), ignores the project's `.npmrc` (private registries do not work), and refuses a symlinked lockfile, `package.json` or `--subdir`. `file:` dependencies outside the project do not install. A lockfile can still name any URL, which the prefetch will request.

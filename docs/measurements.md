@@ -318,4 +318,8 @@ Tried inside the sandbox with test code of our own.
 | A child started with `CLONE_UNTRACED` | no | refused |
 | A symlink to the fake home under `/work` | only the link's creation | recorded |
 
+| Rename or truncate a startup file by a path the trace cannot follow (`..` after a link or descriptor, `/dev/stdin/...`, a chain of links) | no | recorded, by comparing the home before and after |
+
+Still not seen: a change to the home that is undone before the run ends by such a path, and a secret moved or linked elsewhere by such a path and then read there.
+
 Node with `UV_USE_IO_URING=1` still wrote through ordinary calls. koa and axios gave the same results and verdicts with the two blocks in place (2 runs per side; axios fails 3 or 4 tests in every run, with or without them).

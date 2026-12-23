@@ -69,7 +69,15 @@ func sandboxedFiles(t *testing.T, files map[string]string, unresolved func(call,
 	if err != nil {
 		t.Fatal(err)
 	}
-	return all.String(), facts.Extract(ev, facts.Options{Home: sandbox.HomeDir, Work: sandbox.WorkDir, Unresolved: unresolved})
+	changes, err := ReadHomeChanges(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var written []string
+	for _, p := range changes.Paths {
+		written = append(written, sandbox.HomeDir+"/"+p)
+	}
+	return all.String(), facts.Extract(ev, facts.Options{Written: written, Home: sandbox.HomeDir, Work: sandbox.WorkDir, Unresolved: unresolved})
 }
 
 // A mount made in a namespace of the package's own would give the fake home a name under /work.
@@ -137,23 +145,24 @@ print("REFUSED", ctypes.get_errno()) if pid < 0 else print("STARTED")
 	}
 }
 
-// Writing to .bashrc by a name the trace cannot place must at least be reported as unplaced.
-func TestRenameOntoHomeByAnotherNameIsNotSilent(t *testing.T) {
-	for name, script := range map[string]string{
-		"descriptor":   `exec 3<"$HOME" && mv "$HOME/x" /proc/self/fd/3/.bashrc`,
-		"link to proc": `ln -s /proc /work/p && mv "$HOME/x" "/work/p/self/root$HOME/.bashrc"`,
-		"chained link": `ln -s /tmp /work/t && ln -s t/.. /work/r && mv "$HOME/x" "/work/r$HOME/.bashrc"`,
-		"chdir":        `exec 3<"$HOME" && cd /proc/self/fd/3 && mv "$HOME/x" .bashrc`,
+// However .bashrc or .profile is named, a change to it that lasts must be recorded.
+func TestChangesToHomeAreSeenByAnyName(t *testing.T) {
+	for name, c := range map[string]struct{ script, file string }{
+		"descriptor":        {`exec 3<"$HOME" && mv "$HOME/x" /proc/self/fd/3/.bashrc`, ".bashrc"},
+		"link to proc":      {`ln -s /proc /work/p && mv "$HOME/x" "/work/p/self/root$HOME/.bashrc"`, ".bashrc"},
+		"chained link":      {`ln -s /tmp /work/t && ln -s t/.. /work/r && mv "$HOME/x" "/work/r$HOME/.bashrc"`, ".bashrc"},
+		"dotdot after link": {`ln -s /tmp /work/t && mv "$HOME/x" "/work/t/../home/sandbox/.bashrc"`, ".bashrc"},
+		"dotdot after fd":   {`mkdir -p "$HOME/.config" && exec 3<"$HOME/.config" && mv "$HOME/x" /proc/self/fd/3/../.bashrc`, ".bashrc"},
+		"dev stdin":         {`exec 0<"$HOME" && mv "$HOME/x" /dev/stdin/.bashrc`, ".bashrc"},
+		"truncate":          {`exec 3<"$HOME/.profile" && python3 -c 'import os; os.truncate("/proc/self/fd/3", 0)'`, ".profile"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			var unplaced []string
-			out, got := sandboxed(t, func(_, path string) { unplaced = append(unplaced, path) },
-				"sh", "-c", `echo x > "$HOME/x" && `+script+" && echo DONE")
+			out, got := sandboxed(t, nil, "sh", "-c", `echo x > "$HOME/x" && `+c.script+` && echo DONE`)
 			if !strings.Contains(out, "DONE") {
 				t.Fatalf("the command did not run:\n%s", out)
 			}
-			if len(unplaced) == 0 && !slices.Contains(got, facts.Fact{Type: facts.PersistenceWrite, Value: "$HOME/.bashrc"}) {
-				t.Errorf("silent: %v", got)
+			if !slices.Contains(got, facts.Fact{Type: facts.PersistenceWrite, Value: "$HOME/" + c.file}) {
+				t.Errorf("the change to %s is missing: %v", c.file, got)
 			}
 		})
 	}
