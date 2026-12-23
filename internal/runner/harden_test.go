@@ -123,6 +123,8 @@ func TestCopyTreeKeepsExecutableBitAndNestedFixtures(t *testing.T) {
 	put(t, filepath.Join(src, "test", "fixtures", "node_modules", "x.css"), "a{}")
 	put(t, filepath.Join(src, "node_modules", "installed", "i.js"), "")
 	put(t, filepath.Join(src, "app", "node_modules", "installed", "i.js"), "")
+	// npm leaves this file in any node_modules it installed; a committed fixture has none.
+	put(t, filepath.Join(src, "lib", "node_modules", ".package-lock.json"), "{}")
 	os.Symlink(t.TempDir(), filepath.Join(src, "test", "node_modules"))
 	if err := copyTree(src, dst, "app"); err != nil {
 		t.Fatal(err)
@@ -133,7 +135,7 @@ func TestCopyTreeKeepsExecutableBitAndNestedFixtures(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dst, "test", "fixtures", "node_modules", "x.css")); err != nil {
 		t.Error("committed fixture under a nested node_modules was not copied")
 	}
-	for _, gone := range []string{"node_modules", "app/node_modules", "test/node_modules"} {
+	for _, gone := range []string{"node_modules", "app/node_modules", "test/node_modules", "lib/node_modules"} {
 		if _, err := os.Lstat(filepath.Join(dst, gone)); err == nil {
 			t.Errorf("%s was copied", gone)
 		}

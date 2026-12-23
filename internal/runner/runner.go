@@ -238,16 +238,23 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 	return m, os.WriteFile(filepath.Join(out, "meta.json"), append(mb, '\n'), 0o644)
 }
 
+func exists(path string) bool {
+	_, err := os.Lstat(path)
+	return err == nil
+}
+
 func copyTree(src, dst, subdir string) error {
 	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		rel, _ := filepath.Rel(src, p)
-		// Installed packages (next to the project or subdir) are reinstalled by npm ci; deeper ones are
-		// usually committed test fixtures. A node_modules symlink is never copied: npm would follow it.
+		// Installed packages (next to the project or subdir, or anywhere npm left its hidden lockfile)
+		// would let both sides run a stale copy; other nested ones are usually committed test fixtures.
+		// A node_modules symlink is never copied: npm would follow it.
 		installed := d.Name() == "node_modules" &&
-			(d.Type()&fs.ModeSymlink != 0 || rel == "node_modules" || rel == filepath.Join(subdir, "node_modules"))
+			(d.Type()&fs.ModeSymlink != 0 || rel == "node_modules" || rel == filepath.Join(subdir, "node_modules") ||
+				exists(filepath.Join(p, ".package-lock.json")))
 		if d.Name() == ".git" || installed {
 			if d.IsDir() {
 				return filepath.SkipDir
