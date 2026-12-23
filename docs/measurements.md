@@ -306,7 +306,7 @@ Build `d211279` (`fix/unresolved-paths`), the same lockfile changes as above, 2 
 
 None of the 32 runs was marked, and nothing added was reported. Two runs per side is too few to read the results as verdicts on the projects. nodemailer and Leaflet were not run, for the same reasons as before.
 
-### Ways around the trace (checked 2026-12-23)
+### Ways around the trace (checked 2026-12-23 and 2026-12-24)
 
 Tried inside the sandbox with test code of our own.
 
@@ -314,8 +314,20 @@ Tried inside the sandbox with test code of our own.
 | --- | --- | --- |
 | Mount the fake home under `/work` in a nested user namespace | no | blocked |
 | `io_uring` (`io_uring_setup` succeeded; a hidden file operation itself was not shown) | no | blocked |
-| Read and write the fake home through `/proc/self/root/...` | no | **open** |
-| A child started with `CLONE_UNTRACED` | no | **open** |
-| A symlink to the fake home under `/work` | only the link's creation | **open** |
+| Read and write the fake home through `/proc/self/root/...` | no | recorded |
+| A child started with `CLONE_UNTRACED` | no | refused |
+| A symlink to the fake home under `/work` | only the link's creation | recorded |
+
+| Rename or truncate a startup file by a path the trace cannot follow (`..` after a link or descriptor, `/dev/stdin/...`, a chain of links) | no | recorded, by comparing the home before and after |
+
+Still not seen: a change to the home that is undone before the run ends by such a path, and a secret moved or linked elsewhere by such a path and then read there.
 
 Node with `UV_USE_IO_URING=1` still wrote through ordinary calls. koa and axios gave the same results and verdicts with the two blocks in place (2 runs per side; axios fails 3 or 4 tests in every run, with or without them).
+
+### Trial re-run with the home comparison (2026-12-24)
+
+Build `e6b15f8`, the same eight projects and lockfile changes, 2 runs per side, compared with the re-run on `d211279`. Nothing was added and every verdict is unchanged. None of the 32 runs had an incomplete comparison or an unresolved path.
+
+- Only axios left the fake home changed: vitest's token file, which the trace had already recorded.
+- The facts differ only in randomly named files and folders (koa's bench folders, vitest's token file), which differ between any two runs.
+- Test counts match for seven projects (axios fails 3 or 4 of 1940 in every run, before and after). winston prints no summary line; its tests fail in all 4 runs, as before.

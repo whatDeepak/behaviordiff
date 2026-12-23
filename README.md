@@ -24,7 +24,14 @@ behaviordiff check --project DIR --base OLD_LOCKFILE --head NEW_LOCKFILE --tool-
 
 Exit codes: `0` nothing added, `1` something added, `2` usage or setup error, `3` inconclusive (a test run failed or timed out, its trace left open which process started which or where a relative path was, the tests never opened a file in any new or changed package, or a lockfile is not version 2 or 3). The report says how many changed packages the tests opened; one is enough for a clean result, so read its list of those not opened. A `package.json` next to a lockfile is used with it, otherwise the project's own, so keep each lockfile beside the manifest it belongs to. Traces and `report.json` go to `--out` (a new temp directory by default), which must be outside the project and be new or empty. No symlink may appear in the `--project`, `--base`, `--head` or `--out` paths. npm workspaces are not supported.
 
-During the test run, `io_uring` is unavailable (work done through it would not be traced) and no new user namespace can be created (a mount could rename the fake home). Test suites that need either, such as a browser with its own sandbox, may fail.
+During the test run, `io_uring` is unavailable (work done through it would not be traced), no new user namespace can be created (a mount could rename the fake home), and a child that asks not to be traced is refused. Test suites that need any of these, such as a browser with its own sandbox, may fail.
+
+### What it can't promise
+
+- Only what `strace` records is seen.
+- Changes to the fake home are read from the home itself after the run, however the files were named. A change that is undone before the run ends is seen only if the trace shows it, and a change to a folder's permissions is not reported.
+- A secret moved or linked to another name through a symlink or a `/proc` path, and then read there, is not reported.
+- There may be ways around the trace that nobody has found yet. A clean result is not proof that a package is safe.
 
 The prefetch refuses git dependencies (`--allow-git=none`, so npm 11.10 or later is required), runs inside bubblewrap (network on, only the run's workspace, npm cache and tool root visible), ignores the project's `.npmrc` (private registries do not work), and refuses a symlinked lockfile, `package.json` or `--subdir`. `file:` dependencies outside the project do not install. A lockfile can still name any URL, which the prefetch will request.
 

@@ -23,7 +23,7 @@ import (
 type Options struct {
 	ProjectRoot string            // directory copied into the workspace (.git and node_modules are skipped)
 	Subdir      string            // directory below ProjectRoot that holds package.json and the lockfile
-	OutDir      string            // receives ws/, home/, trace.txt, stdout.txt, stderr.txt, meta.json
+	OutDir      string            // receives ws/, home/, trace.txt, stdout.txt, stderr.txt, meta.json, home-changes.json
 	ToolRoot    string            // holds node_modules/.bin/{node,npm}; mounted read-only in the sandbox
 	NpmCache    string            // npm cache for the prefetch; default OutDir/npm-cache. Share it to avoid re-downloads
 	TestCmd     []string          // default: npm test
@@ -77,6 +77,28 @@ type Meta struct {
 }
 
 const basePath = "/usr/local/bin:/usr/bin:/bin"
+
+// HomeChanges is written to home-changes.json: what the test run left different in the fake home.
+type HomeChanges struct {
+	Paths      []string `json:"paths"`                // relative to the home
+	Incomplete string   `json:"incomplete,omitempty"` // why some of the home could not be compared
+}
+
+const homeChangesFile = "home-changes.json"
+
+// ReadHomeChanges returns what a run left in its output directory. A trace saved without the file
+// has no changes to report.
+func ReadHomeChanges(dir string) (HomeChanges, error) {
+	var c HomeChanges
+	b, err := os.ReadFile(filepath.Join(dir, homeChangesFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return c, nil
+	}
+	if err != nil {
+		return c, err
+	}
+	return c, json.Unmarshal(b, &c)
+}
 
 // Run performs the run and returns its metadata. A failing test command is not an error: it is
 // recorded in Meta.ExitCode. An error means the prefetch or the sandbox itself could not run.
@@ -188,6 +210,12 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 	}
 	m.PrefetchOK = true
 
+	// Taken after the prefetch, so that only the test run's changes show.
+	before, err := sandbox.TakeSnapshot(home, nil)
+	if err != nil {
+		return m, fmt.Errorf("snapshot of the fake home: %w", err)
+	}
+
 	// Phase 2: sandboxed, traced test run.
 	env := map[string]string{
 		"HOME": sandbox.HomeDir, "PATH": toolBin + ":" + basePath, "CI": "1", "LANG": "C.UTF-8",
@@ -244,6 +272,19 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 	}
 	if m.TraceBytes == 0 {
 		return m, errors.New("no trace was written: strace or bwrap did not start")
+	}
+	// The trace shows only the paths a call was given, so what lasts is also read from the home itself.
+	after, serr := sandbox.TakeSnapshot(home, before)
+	changes := HomeChanges{Paths: sandbox.Changed(before, after, serr == nil)}
+	if serr != nil {
+		changes.Incomplete = serr.Error()
+	}
+	cb, err := json.MarshalIndent(changes, "", "  ")
+	if err != nil {
+		return m, err
+	}
+	if err := os.WriteFile(filepath.Join(out, homeChangesFile), append(cb, '\n'), 0o644); err != nil {
+		return m, err
 	}
 	mb, _ := json.MarshalIndent(m, "", "  ")
 	return m, os.WriteFile(filepath.Join(out, "meta.json"), append(mb, '\n'), 0o644)

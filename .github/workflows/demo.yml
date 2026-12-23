@@ -3,7 +3,7 @@ name: demo
 # Runs the action on a fixture whose "bump" adds one behavior, and checks that it is reported.
 on:
   pull_request:
-    paths: [action.yml, "action/**", "cmd/**", "internal/**", "fixtures/**", go.mod, .github/workflows/demo.yml]
+    paths: [action.yml, "action/**", "cmd/**", "internal/**", "fixtures/**", "benign/**", go.mod, .github/workflows/demo.yml]
 
 permissions:
   contents: read
@@ -31,3 +31,7 @@ jobs:
         run: |
           echo "exit code $CODE"
           test "$CODE" = 1
+      - name: Test, including the sandboxed tests
+        env:
+          BDIFF_TOOL_ROOT: ${{ runner.temp }}/bd-tool
+        run: go test -count=1 ./...

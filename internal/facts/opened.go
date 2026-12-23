@@ -2,6 +2,7 @@ package facts
 
 import (
 	"path"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -67,7 +68,7 @@ func (c cwds) follow(e Event) {
 // or to the working directory when it named none. It is never guessed for an unknown descriptor.
 func (c cwds) resolve(pid int, a pathArg) (string, bool) {
 	if strings.HasPrefix(a.path, "/") {
-		return path.Clean(a.path), true
+		return c.clean(pid, a.path)
 	}
 	dir := a.dir
 	if dir == "" && (a.fd == "" || a.fd == "AT_FDCWD") {
@@ -76,7 +77,31 @@ func (c cwds) resolve(pid int, a pathArg) (string, bool) {
 	if a.path == "" || !strings.HasPrefix(dir, "/") {
 		return "", false
 	}
-	return path.Join(dir, a.path), true
+	return c.clean(pid, dir+"/"+a.path)
+}
+
+// Other names for the root and for the caller's own folder. In the sandbox every process has the
+// same root, since none can mount or make a user namespace.
+var (
+	rootAlias = regexp.MustCompile(`^/proc/(self|thread-self|\d+)(/task/\d+)?/root$`)
+	cwdAlias  = regexp.MustCompile(`^/proc/(self|thread-self)(/task/\d+)?/cwd$`)
+)
+
+// clean is path.Clean for an absolute path that follows those names, one component at a time, so
+// that ".." after one of them goes where the kernel would take it.
+func (c cwds) clean(pid int, p string) (string, bool) {
+	out := "/"
+	for _, part := range strings.Split(p, "/") {
+		out = path.Join(out, part)
+		if rootAlias.MatchString(out) {
+			out = "/"
+		} else if cwdAlias.MatchString(out) {
+			if out = *c.of(pid); !strings.HasPrefix(out, "/") {
+				return "", false
+			}
+		}
+	}
+	return out, true
 }
 
 // Opened returns the files under work that were opened or executed, sorted. Directory listings and
