@@ -88,6 +88,9 @@ func loadRun(dir string) (fs []facts.Fact, ev []facts.Event, reason string, err 
 			if m.InstallExit != 0 || m.InstallTimedOut {
 				why = append(why, fmt.Sprintf("install scripts exit %d, timed_out=%v", m.InstallExit, m.InstallTimedOut))
 			}
+			if len(m.InstallChanged) > 0 {
+				why = append(why, "install scripts changed "+strings.Join(m.InstallChanged, ", ")+", which the tests then ran with")
+			}
 			if m.ExitCode != 0 || m.TimedOut {
 				why = append(why, fmt.Sprintf("test exit %d, timed_out=%v", m.ExitCode, m.TimedOut))
 			}
@@ -110,7 +113,13 @@ func loadRun(dir string) (fs []facts.Fact, ev []facts.Event, reason string, err 
 	// Each trace is read on its own: the two sandboxes reuse the same process numbers.
 	fs = facts.Extract(ev, o)
 	if len(install) > 0 {
-		fs = union(fs, facts.Extract(install, o))
+		for _, f := range facts.Extract(install, o) {
+			f.Phase = facts.PhaseInstall
+			fs = append(fs, f)
+		}
+		slices.SortFunc(fs, func(x, y facts.Fact) int {
+			return cmp.Or(strings.Compare(x.Type, y.Type), strings.Compare(x.Value, y.Value), strings.Compare(x.Phase, y.Phase))
+		})
 	}
 	if facts.Ambiguous(ev) || facts.Ambiguous(install) {
 		why = append(why, "the trace does not show which process started which")
@@ -134,15 +143,6 @@ func readTrace(name string) ([]facts.Event, error) {
 	}
 	defer f.Close()
 	return facts.ParseTrace(f)
-}
-
-// union merges two sorted fact sets.
-func union(a, b []facts.Fact) []facts.Fact {
-	out := append(append([]facts.Fact{}, a...), b...)
-	slices.SortFunc(out, func(x, y facts.Fact) int {
-		return cmp.Or(strings.Compare(x.Type, y.Type), strings.Compare(x.Value, y.Value))
-	})
-	return slices.Compact(out)
 }
 
 // noSymlinks refuses a path reached through any symlink. In CI a pull request can plant one anywhere

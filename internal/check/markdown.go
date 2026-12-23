@@ -45,7 +45,11 @@ func list(b *strings.Builder, title string, fs []facts.Fact) {
 	shown, listed := map[string]int{}, 0
 	for _, f := range fs {
 		if shown[f.Type] < maxPerType && b.Len() < maxBytes {
-			fmt.Fprintf(b, "    %-30s %s\n", f.Type, clean(f.Value))
+			value := clean(f.Value)
+			if f.Phase == facts.PhaseInstall {
+				value += "  (install script)"
+			}
+			fmt.Fprintf(b, "    %-30s %s\n", f.Type, value)
 			shown[f.Type]++
 			listed++
 		}

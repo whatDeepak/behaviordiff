@@ -22,9 +22,20 @@ const (
 type Fact struct {
 	Type  string `json:"type"`
 	Value string `json:"value"`
+	// Phase is PhaseInstall for what an install script did and empty for the tests. The phases are
+	// compared separately, so one never hides the other.
+	Phase string `json:"phase,omitempty"`
 }
 
-func (f Fact) String() string { return f.Type + " " + f.Value }
+// PhaseInstall marks a fact from the install scripts' trace.
+const PhaseInstall = "install"
+
+func (f Fact) String() string {
+	if f.Phase != "" {
+		return f.Type + " " + f.Value + " (" + f.Phase + ")"
+	}
+	return f.Type + " " + f.Value
+}
 
 // Options tells the extractor where the sandbox put things.
 type Options struct {
@@ -71,7 +82,7 @@ func Extract(events []Event, o Options) []Fact {
 	}
 	add := func(t, v string) {
 		if armed {
-			set[Fact{t, v}] = true
+			set[Fact{Type: t, Value: v}] = true
 		}
 	}
 	cwd := cwds{}
@@ -264,11 +275,13 @@ func Extract(events []Event, o Options) []Fact {
 
 var streamRe = regexp.MustCompile(`^(/dev/(stdin|stdout|stderr|fd/\d+)|/proc/[^/]+(/task/\d+)?/fd/\d+)$`)
 
+var outputRe = regexp.MustCompile(`^std(out|err)(-install)?\.txt$`)
+
 // ownOutput reports an open of a standard stream that led to the run's own output file. Its host
 // path differs from run to run, so it would read as a new behavior every time.
 func ownOutput(asked, reached string) bool {
 	name := path.Base(reached)
-	return streamRe.MatchString(asked) && (name == "stdout.txt" || name == "stderr.txt")
+	return streamRe.MatchString(asked) && outputRe.MatchString(name)
 }
 
 // dnsQName decodes a DNS query packet (header, one question) and returns the lower-cased name.

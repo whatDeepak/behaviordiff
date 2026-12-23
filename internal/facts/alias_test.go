@@ -21,9 +21,9 @@ func TestOpensAreClassifiedByTheFileReached(t *testing.T) {
 1 openat(AT_FDCWD</work>, "/home/sandbox/.profile", O_WRONLY) = 3</work/kept>
 `)
 	want := []Fact{
-		{FileReadSensitive, "$HOME/.aws/credentials"},
-		{FileWriteOutside, "$HOME/.bash>rc"}, // decoded from the trace
-		{PersistenceWrite, "$HOME/.profile"},
+		{Type: FileReadSensitive, Value: "$HOME/.aws/credentials"},
+		{Type: FileWriteOutside, Value: "$HOME/.bash>rc"}, // decoded from the trace
+		{Type: PersistenceWrite, Value: "$HOME/.profile"},
 	}
 	for _, f := range want {
 		if !slices.Contains(got, f) {
@@ -40,10 +40,10 @@ func TestProcAliasesAreRewritten(t *testing.T) {
 1 unlink("/proc/self/cwd/.zshrc") = 0
 `)
 	for _, f := range []Fact{
-		{FileReadSensitive, "$HOME/.ssh/id_rsa"},
-		{PersistenceWrite, "$HOME/.bashrc"},
-		{PersistenceWrite, "$HOME/.profile"},
-		{PersistenceWrite, "$HOME/.zshrc"},
+		{Type: FileReadSensitive, Value: "$HOME/.ssh/id_rsa"},
+		{Type: PersistenceWrite, Value: "$HOME/.bashrc"},
+		{Type: PersistenceWrite, Value: "$HOME/.profile"},
+		{Type: PersistenceWrite, Value: "$HOME/.zshrc"},
 	} {
 		if !slices.Contains(got, f) {
 			t.Errorf("missing %v in %v", f, got)
@@ -67,7 +67,16 @@ func TestWritesToStandardStreamsAreNotFacts(t *testing.T) {
 func TestReopeningADescriptorIsStillSeen(t *testing.T) {
 	got := extracted(t, `1 openat(AT_FDCWD</work>, "/proc/self/fd/3", O_WRONLY) = 4</home/sandbox/.bashrc>
 `)
-	if !slices.Contains(got, Fact{PersistenceWrite, "$HOME/.bashrc"}) {
+	if !slices.Contains(got, Fact{Type: PersistenceWrite, Value: "$HOME/.bashrc"}) {
+		t.Errorf("facts %v", got)
+	}
+}
+
+func TestWritesToTheInstallPhaseStreamsAreNotFacts(t *testing.T) {
+	got := extracted(t, `1 openat(AT_FDCWD</work>, "/dev/stdout", O_WRONLY) = 3</srv/run1/stdout-install.txt>
+1 openat(AT_FDCWD</work>, "/proc/self/fd/2", O_WRONLY) = 3</srv/run1/stderr-install.txt>
+`)
+	if len(got) != 0 {
 		t.Errorf("facts %v", got)
 	}
 }

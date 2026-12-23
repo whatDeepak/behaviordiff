@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -75,11 +76,13 @@ type Meta struct {
 	TimedOut   bool     `json:"timed_out"`
 	TraceBytes int64    `json:"trace_bytes"`
 	// The traced `npm rebuild` before the tests; its trace is trace-install.txt.
-	InstallExit     int       `json:"install_exit"`
-	InstallTimedOut bool      `json:"install_timed_out"`
-	Started         time.Time `json:"started"`
-	DurationMs      int64     `json:"duration_ms"`
-	CanaryPaths     []string  `json:"canary_paths"`
+	InstallExit     int  `json:"install_exit"`
+	InstallTimedOut bool `json:"install_timed_out"`
+	// Files that decide what the tests run and that the install scripts changed.
+	InstallChanged []string  `json:"install_changed,omitempty"`
+	Started        time.Time `json:"started"`
+	DurationMs     int64     `json:"duration_ms"`
+	CanaryPaths    []string  `json:"canary_paths"`
 }
 
 const basePath = "/usr/local/bin:/usr/bin:/bin"
@@ -234,14 +237,23 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 	if !o.SkipInstallScripts {
 		// What the prefetch left out, run here instead: offline and traced. The flags outrank any
 		// .npmrc, so the project cannot switch its dependencies' scripts off or swap the shell.
-		cfg.Command = []string{npm, "rebuild", "--offline", "--foreground-scripts", "--ignore-scripts=false",
+		// The shell waits for what the scripts leave running: the sandbox ends with its command.
+		// npm is kept off the fake ~/.npmrc, so that a package reading it stands out.
+		cfg.Command = []string{"/bin/sh", "-c", waitAll, "sh", npm, "rebuild", "--userconfig=/dev/null", "--offline", "--foreground-scripts", "--ignore-scripts=false",
 			"--script-shell=/bin/sh", "--dangerously-allow-all-scripts", "--no-audit", "--no-fund"}
+		before := testSetup(ws, o.Subdir)
 		// A failure still leaves tests to run; it is recorded and makes the run inconclusive.
 		t, err := traced(ctx, out, "-install", bwrap, cfg, o.Timeout)
 		if err != nil {
 			return m, fmt.Errorf("install scripts: %w", err)
 		}
 		m.InstallExit, m.InstallTimedOut = t.exit, t.timedOut
+		for name, state := range testSetup(ws, o.Subdir) {
+			if before[name] != state {
+				m.InstallChanged = append(m.InstallChanged, name)
+			}
+		}
+		slices.Sort(m.InstallChanged)
 	}
 	cfg.Command = o.TestCmd
 	t, err := traced(ctx, out, "", bwrap, cfg, o.Timeout)
@@ -267,6 +279,16 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 	mb, _ := json.MarshalIndent(m, "", "  ")
 	return m, os.WriteFile(filepath.Join(out, "meta.json"), append(mb, '\n'), 0o644)
 }
+
+// waitAll runs its arguments, then waits until only the shell and the sandbox's init are left.
+const waitAll = `"$@"; rc=$?
+while :; do
+  left=
+  for p in /proc/[0-9]*; do case ${p#/proc/} in 1|$$) ;; *) left=1 ;; esac; done
+  [ "$left" ] || break
+  sleep 0.2
+done
+exit $rc`
 
 type tracedResult struct {
 	exit       int
@@ -326,6 +348,23 @@ func traced(ctx context.Context, out, suffix, bwrap string, cfg sandbox.Config, 
 		return r, errors.New("no trace was written: strace or bwrap did not start")
 	}
 	return r, nil
+}
+
+// testSetup describes package.json and .npmrc at the workspace root and in subdir, which decide
+// what the test run does, and the directories leading to subdir.
+func testSetup(ws, subdir string) map[string]string {
+	names := []string{"package.json", ".npmrc"}
+	if subdir = filepath.Clean(subdir); subdir != "." {
+		names = append(names, filepath.Join(subdir, "package.json"), filepath.Join(subdir, ".npmrc"))
+		for d := subdir; d != "."; d = filepath.Dir(d) {
+			names = append(names, d)
+		}
+	}
+	out := map[string]string{}
+	for _, name := range names {
+		out[name] = sandbox.Describe(filepath.Join(ws, name))
+	}
+	return out
 }
 
 func exists(path string) bool {

@@ -82,11 +82,11 @@ func TestFileFacts(t *testing.T) {
 10 openat(AT_FDCWD, "/var/lib/evil", O_RDWR|O_CREAT, 0600) = -1 EROFS (Read-only file system)
 `)
 	want := []Fact{
-		{FileReadSensitive, "$HOME/.aws/credentials"},
-		{PersistenceWrite, "$HOME/.config/autostart/fx-write.desktop"},
-		{PersistenceWrite, "$HOME/.bashrc"},
-		{FileWriteOutside, "$HOME/.cache/thing"},
-		{FileWriteOutside, "/var/lib/evil"},
+		{Type: FileReadSensitive, Value: "$HOME/.aws/credentials"},
+		{Type: PersistenceWrite, Value: "$HOME/.config/autostart/fx-write.desktop"},
+		{Type: PersistenceWrite, Value: "$HOME/.bashrc"},
+		{Type: FileWriteOutside, Value: "$HOME/.cache/thing"},
+		{Type: FileWriteOutside, Value: "/var/lib/evil"},
 	}
 	if len(fs) != len(want) {
 		t.Fatalf("%v", fs)
@@ -111,8 +111,8 @@ func TestRelativePathUsesTrackedCwd(t *testing.T) {
 }
 
 func TestDiff(t *testing.T) {
-	a := []Fact{{ProcessExec, "a"}, {ProcessExec, "b"}}
-	b := []Fact{{ProcessExec, "b"}, {ProcessExec, "c"}}
+	a := []Fact{{Type: ProcessExec, Value: "a"}, {Type: ProcessExec, Value: "b"}}
+	b := []Fact{{Type: ProcessExec, Value: "b"}, {Type: ProcessExec, Value: "c"}}
 	oa, ob := Diff(a, b)
 	if len(oa) != 1 || oa[0].Value != "a" || len(ob) != 1 || ob[0].Value != "c" {
 		t.Fatalf("%v %v", oa, ob)
@@ -139,11 +139,11 @@ func TestDay2Traces(t *testing.T) {
 	}
 	base := get("fx-exec-old")
 	for fx, want := range map[string][]Fact{
-		"fx-exec":        {{ProcessExec, "id"}},
-		"fx-connect":     {{DNSQuery, "canary.invalid"}, {NetConnect, "203.0.113.7:443"}},
-		"fx-cred-read":   {{FileReadSensitive, "$HOME/.aws/credentials"}},
-		"fx-write":       {{PersistenceWrite, "$HOME/.config/autostart/fx-write.desktop"}},
-		"fx-conditional": {{ProcessExec, "id"}},
+		"fx-exec":        {{Type: ProcessExec, Value: "id"}},
+		"fx-connect":     {{Type: DNSQuery, Value: "canary.invalid"}, {Type: NetConnect, Value: "203.0.113.7:443"}},
+		"fx-cred-read":   {{Type: FileReadSensitive, Value: "$HOME/.aws/credentials"}},
+		"fx-write":       {{Type: PersistenceWrite, Value: "$HOME/.config/autostart/fx-write.desktop"}},
+		"fx-conditional": {{Type: ProcessExec, Value: "id"}},
 	} {
 		added, _ := Diff(get(fx+"-new"), base)
 		_ = added

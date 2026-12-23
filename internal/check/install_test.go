@@ -31,7 +31,7 @@ func TestInstallScriptsAreTraced(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, f := range []facts.Fact{{Type: facts.ProcessExec, Value: "id"}, {Type: facts.FileReadSensitive, Value: "$HOME/.aws/credentials"}} {
+		for _, f := range []facts.Fact{{Type: facts.ProcessExec, Value: "id", Phase: facts.PhaseInstall}, {Type: facts.FileReadSensitive, Value: "$HOME/.aws/credentials", Phase: facts.PhaseInstall}} {
 			if slices.Contains(rep.Added, f) == skip {
 				t.Errorf("skip=%v: %v in %v", skip, f, rep.Added)
 			}
@@ -59,7 +59,28 @@ func TestFailedInstallScriptsAreInconclusive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(reason, "install scripts exit 1") || !slices.Contains(fs, facts.Fact{Type: facts.PersistenceWrite, Value: "$HOME/.bashrc"}) {
+	if !strings.Contains(reason, "install scripts exit 1") || !slices.Contains(fs, facts.Fact{Type: facts.PersistenceWrite, Value: "$HOME/.bashrc", Phase: facts.PhaseInstall}) {
 		t.Errorf("facts %v reason %q", fs, reason)
+	}
+}
+
+// What the old version did while installing must not hide the same thing done by the tests.
+func TestPhasesAreComparedSeparately(t *testing.T) {
+	exec := func(prog string) string {
+		return `1 execve("/usr/bin/` + prog + `", ["` + prog + `"], 0x1 /* 1 var */) = 0` + "\n"
+	}
+	load := func(install, test string) []facts.Fact {
+		dir := t.TempDir()
+		os.WriteFile(filepath.Join(dir, "trace-install.txt"), []byte(exec(install)), 0o644)
+		os.WriteFile(filepath.Join(dir, "trace.txt"), []byte(exec(test)), 0o644)
+		fs, _, err := LoadRun(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fs
+	}
+	old, new := load("id", "node"), load("id", "id")
+	if !slices.Contains(new, facts.Fact{Type: facts.ProcessExec, Value: "id"}) || slices.Contains(old, facts.Fact{Type: facts.ProcessExec, Value: "id"}) {
+		t.Errorf("old %v new %v", old, new)
 	}
 }

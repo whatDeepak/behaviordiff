@@ -103,6 +103,23 @@ func hashFile(p string, size int64) (sum [sha256.Size]byte, err error) {
 	return sum, nil
 }
 
+// Describe says what is at p without following a symlink there: absent, its mode and, for a regular
+// file, a hash of its content.
+func Describe(p string) string {
+	info, err := os.Lstat(p)
+	if err != nil {
+		return ""
+	}
+	if !info.Mode().IsRegular() {
+		return info.Mode().String()
+	}
+	sum, err := hashFile(p, info.Size())
+	if err != nil {
+		return "unreadable"
+	}
+	return fmt.Sprintf("%s %d %x", info.Mode(), info.Size(), sum)
+}
+
 // Changed lists, sorted, what was added, changed or removed. When after is incomplete, a missing
 // entry may only be unread, so removals are left out.
 func Changed(before, after Snapshot, complete bool) []string {
