@@ -21,7 +21,9 @@ type Event struct {
 var (
 	lineRe       = regexp.MustCompile(`^(\d+)\s+([a-z_0-9]+)\((.*)\)\s+=\s+(-?\d+|0x[0-9a-f]+|\?)(?:\s+/\* (\d+) in strace's PID NS \*/)?(?:\s+([A-Z][A-Z0-9_]+))?`)
 	forkRe       = regexp.MustCompile(`^\d+\s+(?:clone3?|v?fork)\(`)
-	unfinishedRe = regexp.MustCompile(`^(\d+)\s+(.*)\s<unfinished \.\.\.>$`)
+	unfinishedRe = regexp.MustCompile(`^(\d+)\s+(.*)\s<(?:unfinished|pid changed to \d+) \.\.\.>$`)
+	// supersededRe: a thread called execve, and the call returns under the main thread's pid.
+	supersededRe = regexp.MustCompile(`^(\d+)\s+\+\+\+ superseded by execve in pid (\d+) \+\+\+$`)
 	resumedRe    = regexp.MustCompile(`^(\d+)\s+<\.\.\. [a-z_0-9]+ resumed>(.*)$`)
 	// retPathRe matches the path strace -y appends to a returned descriptor. A directory name in it can
 	// look like the end of the call, so it is cut off before lineRe runs.
@@ -46,6 +48,16 @@ func ParseTrace(r io.Reader) ([]Event, error) {
 			if forkRe.MatchString(line) {
 				slots[pid] = len(out)
 				out = append(out, Event{})
+			}
+			continue
+		}
+		if m := supersededRe.FindStringSubmatch(line); m != nil {
+			pid, _ := strconv.Atoi(m[1])
+			thread, _ := strconv.Atoi(m[2])
+			if head, ok := pending[thread]; ok {
+				delete(pending, thread)
+				delete(slots, pid) // whatever the main thread was doing never returns
+				pending[pid] = m[1] + strings.TrimPrefix(head, m[2])
 			}
 			continue
 		}
