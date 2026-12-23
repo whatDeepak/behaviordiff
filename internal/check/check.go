@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -37,6 +38,7 @@ type Report struct {
 	HeadPackageJSON string
 	Runs, Jobs      int
 	OutDir          string
+	Coverage        Coverage
 }
 
 // Exit codes of a check.
@@ -61,14 +63,19 @@ func (r Report) ExitCode() int {
 // LoadRun reads one run directory. reason is non-empty when the run makes a comparison inconclusive.
 // A missing meta.json is not an error: a bare trace can still be read.
 func LoadRun(dir string) (fs []facts.Fact, reason string, err error) {
+	fs, _, reason, err = loadRun(dir)
+	return fs, reason, err
+}
+
+func loadRun(dir string) (fs []facts.Fact, ev []facts.Event, reason string, err error) {
 	f, err := os.Open(filepath.Join(dir, "trace.txt"))
 	if err != nil {
-		return nil, "", err
+		return nil, nil, "", err
 	}
 	defer f.Close()
-	ev, err := facts.ParseTrace(f)
+	ev, err = facts.ParseTrace(f)
 	if err != nil {
-		return nil, "", err
+		return nil, nil, "", err
 	}
 	if b, err := os.ReadFile(filepath.Join(dir, "meta.json")); err == nil {
 		var m runner.Meta
@@ -76,7 +83,7 @@ func LoadRun(dir string) (fs []facts.Fact, reason string, err error) {
 			reason = fmt.Sprintf("%s: test exit %d, timed_out=%v", dir, m.ExitCode, m.TimedOut)
 		}
 	}
-	return facts.Extract(ev, facts.Options{Home: sandbox.HomeDir, Work: sandbox.WorkDir}), reason, nil
+	return facts.Extract(ev, facts.Options{Home: sandbox.HomeDir, Work: sandbox.WorkDir}), ev, reason, nil
 }
 
 // noSymlinks refuses a path reached through any symlink. In CI a pull request can plant one anywhere
@@ -348,20 +355,24 @@ func Run(ctx context.Context, o Options) (Report, error) {
 	}
 
 	var all [2][][]facts.Fact
-	var reasons []string
+	var reasons, opened []string
 	for n, s := range sides {
 		for i := 1; i <= o.Runs; i++ {
-			fs, reason, err := LoadRun(filepath.Join(o.OutDir, s.name, fmt.Sprintf("r%d", i)))
+			fs, ev, reason, err := loadRun(filepath.Join(o.OutDir, s.name, fmt.Sprintf("r%d", i)))
 			if err != nil {
 				return rep, err
 			}
 			all[n] = append(all[n], fs)
+			if s.name == "new" {
+				opened = append(opened, facts.Opened(ev, sandbox.WorkDir)...)
+			}
 			if reason != "" {
 				reasons = append(reasons, reason)
 			}
 		}
 	}
 	rep.Result = facts.Compare(all[0], all[1])
-	rep.Reasons, rep.Inconclusive = reasons, len(reasons) > 0
+	rep.Coverage = cover(o.Base, o.Head, opened, path.Join(sandbox.WorkDir, o.Runner.Subdir))
+	rep.Reasons, rep.Inconclusive = reasons, len(reasons) > 0 || rep.Coverage.notExercised()
 	return rep, nil
 }
