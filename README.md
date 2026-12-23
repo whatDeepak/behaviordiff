@@ -29,7 +29,7 @@ During the test run, `io_uring` is unavailable (work done through it would not b
 ### What it can't promise
 
 - Only what `strace` records is seen.
-- Changes to the fake home are read from the home itself after the run, however the files were named. A change that is undone before the run ends is seen only if the trace shows it.
+- Changes to the fake home are read from the home itself after the run, however the files were named. A change that is undone before the run ends is seen only if the trace shows it, and a change to a folder's permissions is not reported.
 - A secret moved or linked to another name through a symlink or a `/proc` path, and then read there, is not reported.
 - There may be ways around the trace that nobody has found yet. A clean result is not proof that a package is safe.
 

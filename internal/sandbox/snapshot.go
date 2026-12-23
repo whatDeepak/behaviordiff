@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"syscall"
 )
 
 // maxEntries bounds the walk of a home that package code has had write access to.
@@ -68,7 +69,7 @@ func TakeSnapshot(home string, before Snapshot) (Snapshot, error) {
 				note(err)
 			}
 		case e.mode.IsRegular() && (before == nil || had && old.size == e.size && old.mode == e.mode):
-			if e.hash, err = hashFile(p); err != nil {
+			if e.hash, err = hashFile(p, e.size); err != nil {
 				note(err)
 			}
 		}
@@ -81,14 +82,21 @@ func TakeSnapshot(home string, before Snapshot) (Snapshot, error) {
 	return s, problem
 }
 
-func hashFile(p string) (sum [sha256.Size]byte, err error) {
-	f, err := os.Open(p)
+// hashFile hashes the first size bytes of a regular file. It refuses a link and does not wait on a
+// pipe, in case the file was swapped after it was listed.
+func hashFile(p string, size int64) (sum [sha256.Size]byte, err error) {
+	f, err := os.OpenFile(p, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return sum, err
 	}
 	defer f.Close()
+	if info, err := f.Stat(); err != nil {
+		return sum, err
+	} else if !info.Mode().IsRegular() {
+		return sum, fmt.Errorf("%s is no longer a regular file", p)
+	}
 	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
+	if _, err := io.Copy(h, io.LimitReader(f, size)); err != nil {
 		return sum, err
 	}
 	h.Sum(sum[:0])

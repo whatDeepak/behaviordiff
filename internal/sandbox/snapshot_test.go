@@ -6,6 +6,7 @@ import (
 	"slices"
 	"syscall"
 	"testing"
+	"time"
 )
 
 func TestSnapshotReportsWhatChanged(t *testing.T) {
@@ -63,5 +64,32 @@ func TestSnapshotSaysWhenItIsIncomplete(t *testing.T) {
 	}
 	if got := Changed(before, after, false); len(got) != 0 {
 		t.Errorf("unread files reported as removed: %q", got)
+	}
+}
+
+// A file can be swapped between being listed and being opened, if a killed sandbox is still exiting.
+func TestHashingNeverFollowsALinkOrBlocks(t *testing.T) {
+	dir := t.TempDir()
+	pipe, link := filepath.Join(dir, "pipe"), filepath.Join(dir, "link")
+	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/dev/zero", link); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{pipe, link} {
+		done := make(chan error, 1)
+		go func() {
+			_, err := hashFile(p, 3)
+			done <- err
+		}()
+		select {
+		case err := <-done:
+			if err == nil {
+				t.Errorf("%s was hashed", p)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("hashing %s did not return", p)
+		}
 	}
 }
