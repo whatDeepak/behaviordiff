@@ -114,3 +114,33 @@ func TestDescribeDoesNotReadHugeFiles(t *testing.T) {
 		t.Error("still reading")
 	}
 }
+
+// A file too large to hash, rewritten without changing its size, is still a change.
+func TestSnapshotSeesALargeFileRewritten(t *testing.T) {
+	home := t.TempDir()
+	p := filepath.Join(home, "big")
+	if err := write(p, "", 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(p, maxHashed+1); err != nil {
+		t.Fatal(err)
+	}
+	before, err := TakeSnapshot(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(50 * time.Millisecond) // past the file system's clock step
+	f, err := os.OpenFile(p, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.WriteString("x")
+	f.Close()
+	after, err := TakeSnapshot(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := Changed(before, after, true); !slices.Equal(got, []string{"big"}) {
+		t.Errorf("got %q", got)
+	}
+}

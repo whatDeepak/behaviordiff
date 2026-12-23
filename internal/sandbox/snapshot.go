@@ -12,7 +12,8 @@ import (
 )
 
 // These bound the reading of a home that package code has had write access to. A file larger than
-// maxHashed is told apart by size alone: a script can leave a huge sparse one.
+// maxHashed is not read, as a script can leave a huge sparse one: its change time stands in for its
+// content, which package code cannot set back.
 const (
 	maxEntries   = 10000
 	maxHashed    = 16 << 20
@@ -20,10 +21,11 @@ const (
 )
 
 type entry struct {
-	mode fs.FileMode // type and permissions
-	size int64
-	hash [sha256.Size]byte
-	link string
+	mode  fs.FileMode // type and permissions
+	size  int64
+	hash  [sha256.Size]byte
+	link  string
+	ctime syscall.Timespec // only for a file too large to hash
 }
 
 // Snapshot is what the fake home holds: every file, link and special file, by path relative to it.
@@ -72,7 +74,11 @@ func TakeSnapshot(home string) (Snapshot, error) {
 			if e.link, err = os.Readlink(p); err != nil {
 				note(err)
 			}
-		case e.mode.IsRegular() && e.size <= maxHashed:
+		case e.mode.IsRegular() && e.size > maxHashed:
+			if st, ok := info.Sys().(*syscall.Stat_t); ok {
+				e.ctime = st.Ctim
+			}
+		case e.mode.IsRegular():
 			if hashed += e.size; hashed > maxHashedAll {
 				note(fmt.Errorf("more than %d bytes to compare in the home", maxHashedAll))
 			} else if e.hash, err = hashFile(p, e.size); err != nil {
