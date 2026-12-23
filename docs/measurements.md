@@ -323,3 +323,11 @@ Tried inside the sandbox with test code of our own.
 Still not seen: a change to the home that is undone before the run ends by such a path, and a secret moved or linked elsewhere by such a path and then read there.
 
 Node with `UV_USE_IO_URING=1` still wrote through ordinary calls. koa and axios gave the same results and verdicts with the two blocks in place (2 runs per side; axios fails 3 or 4 tests in every run, with or without them).
+
+### Trial re-run with the home comparison (2026-12-24)
+
+Build `e6b15f8`, the same eight projects and lockfile changes, 2 runs per side, compared with the re-run on `d211279`. Nothing was added and every verdict is unchanged. None of the 32 runs had an incomplete comparison or an unresolved path.
+
+- Only axios left the fake home changed: vitest's token file, which the trace had already recorded.
+- The facts differ only in randomly named files and folders (koa's bench folders, vitest's token file), which differ between any two runs.
+- Test counts match for seven projects (axios fails 3 or 4 of 1940 in every run, before and after). winston prints no summary line; its tests fail in all 4 runs, as before.
