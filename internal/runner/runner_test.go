@@ -36,7 +36,7 @@ func TestCopyTreeSkipsGitAndNodeModules(t *testing.T) {
 		os.WriteFile(p, []byte(f), 0o644)
 	}
 	os.Symlink("package.json", filepath.Join(src, "link"))
-	if err := copyTree(src, dst); err != nil {
+	if err := copyTree(src, dst, ""); err != nil {
 		t.Fatal(err)
 	}
 	for _, f := range []string{"package.json", "test/a.js", "old/package.json", "link"} {
