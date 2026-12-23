@@ -35,3 +35,38 @@ jobs:
         env:
           BDIFF_TOOL_ROOT: ${{ runner.temp }}/bd-tool
         run: go test -count=1 ./...
+      # A test command that loads nothing: the change is not exercised.
+      - uses: ./
+        id: unused
+        with:
+          project: fixtures/fx-exec
+          subdir: old
+          base-lockfile: fixtures/fx-exec/old/package-lock.json
+          head-lockfile: fixtures/fx-exec/new/package-lock.json
+          test-command: node -e 0
+          runs: "1"
+          comment: "false"
+      - name: Not exercised only warns by default
+        env:
+          CODE: ${{ steps.unused.outputs.exit-code }}
+          MARK: ${{ steps.unused.outputs.not-exercised }}
+        run: |
+          echo "exit code $CODE, not exercised $MARK"
+          test "$CODE" = 3 && test "$MARK" = true
+      - uses: ./
+        id: strict
+        continue-on-error: true
+        with:
+          project: fixtures/fx-exec
+          subdir: old
+          base-lockfile: fixtures/fx-exec/old/package-lock.json
+          head-lockfile: fixtures/fx-exec/new/package-lock.json
+          test-command: node -e 0
+          runs: "1"
+          comment: "false"
+          fail-on-not-exercised: "true"
+      - name: It fails when asked to
+        env:
+          OUTCOME: ${{ steps.strict.outcome }}
+          CODE: ${{ steps.strict.outputs.exit-code }}
+        run: test "$OUTCOME" = failure && test "$CODE" = 3

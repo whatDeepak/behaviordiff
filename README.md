@@ -72,7 +72,7 @@ jobs:
       - uses: whatDeepak/behaviordiff@main
 ```
 
-It reads the old lockfile and `package.json` from the base commit, runs the pull request's scripts and tests against both sets of dependencies, writes the report to the job summary and one pull request comment, and fails the job when behavior was added or the result is inconclusive. Inputs: `project`, `subdir`, `test-command`, `runs`, `jobs`, `comment`, `fail-on-findings` and others in `action.yml`. `.github/workflows/demo.yml` runs it on a fixture.
+It reads the old lockfile and `package.json` from the base commit, runs the pull request's scripts and tests against both sets of dependencies, writes the report to the job summary and one pull request comment, and fails the job when behavior was added or the result is inconclusive. One case only warns by default: the result is inconclusive solely because the tests never opened a new or changed package, which is common for development-only updates. That also means a bad package the tests never load does not block the pull request; set `fail-on-not-exercised: "true"` to make it block. Inputs: `project`, `subdir`, `test-command`, `runs`, `jobs`, `comment`, `fail-on-findings` and others in `action.yml`. `.github/workflows/demo.yml` runs it on a fixture.
 
 - Projects with an `npm-shrinkwrap.json` are refused.
 - Use `pull_request`, never `pull_request_target`. Pull requests from forks get a read-only token, so only the job summary has the report.

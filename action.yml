@@ -30,6 +30,9 @@ inputs:
   fail-on-findings:
     description: Fail the step when behavior was added or the result is inconclusive.
     default: "true"
+  fail-on-not-exercised:
+    description: Also fail when the only problem is that the tests never opened a changed package (otherwise a warning).
+    default: "false"
   github-token:
     default: ${{ github.token }}
 
@@ -37,6 +40,9 @@ outputs:
   exit-code:
     description: 0 nothing added, 1 added, 2 error, 3 inconclusive.
     value: ${{ steps.check.outputs.exit-code }}
+  not-exercised:
+    description: '"true" when the result is inconclusive only because the tests never opened a changed package.'
+    value: ${{ steps.check.outputs.not-exercised }}
 
 runs:
   using: composite
@@ -86,8 +92,14 @@ runs:
         BD_KEY: ${{ inputs.project }}/${{ inputs.subdir }}
         BD_REPORT: ${{ steps.check.outputs.report }}
       run: bash "$GITHUB_ACTION_PATH/action/comment.sh"
+    - name: Warn that the change was not exercised
+      if: steps.check.outputs.not-exercised == 'true'
+      shell: bash
+      run: echo "::warning title=behaviordiff::The tests never opened a new or changed package, so this change was not checked."
     - name: Result
-      if: inputs.fail-on-findings == 'true' && steps.check.outputs.exit-code != '0'
+      if: >-
+        inputs.fail-on-findings == 'true' && steps.check.outputs.exit-code != '0' &&
+        (steps.check.outputs.not-exercised != 'true' || inputs.fail-on-not-exercised == 'true')
       shell: bash
       env:
         CODE: ${{ steps.check.outputs.exit-code }}

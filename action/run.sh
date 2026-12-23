@@ -1,5 +1,6 @@
 #!/bin/bash
 # Gets the old and new lockfile, runs `behaviordiff check` and writes the outputs exit-code and report.
+# Also writes not-exercised=true when the only problem is that no changed package was opened.
 # Expects RUNNER_TEMP, GITHUB_WORKSPACE, GITHUB_OUTPUT, GITHUB_STEP_SUMMARY and the BD_* inputs.
 set -euo pipefail
 
@@ -61,6 +62,12 @@ read -r -a test_command <<<"${BD_TEST_COMMAND:-npm test}"
 code=0
 "$bd" check --project "$project" --subdir "${BD_SUBDIR:-}" --base "$base" --head "$head" --tool-root "$tool" \
   --runs "${BD_RUNS:-5}" --jobs "${BD_JOBS:-1}" --out "$work/out" -- "${test_command[@]}" >"$report" || code=$?
+# Exit 3 with no run to blame and lockfiles that could be read means only that the tests never opened
+# a changed package. Anything that cannot be read keeps the stricter meaning.
+if [ "$code" = 3 ] && node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1]));
+  process.exit(!r.Reasons?.length && r.Coverage.Unknown === false ? 0 : 1)' "$work/out/report.json" 2>/dev/null; then
+  echo "not-exercised=true" >>"$GITHUB_OUTPUT"
+fi
 case $code in
   0 | 1 | 3) finish "$code" ;;
   *) fail "behaviordiff could not run (exit $code); see the step log" ;;
