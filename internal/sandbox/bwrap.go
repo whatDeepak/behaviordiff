@@ -74,7 +74,7 @@ func Args(c Config) []string {
 // sandbox, so package code cannot touch it, and records failed network attempts too.
 func StraceArgs(traceFile string, bwrapPath string, c Config) []string {
 	a := []string{
-		"-f", "-s", "512", "-o", traceFile,
+		"-f", "-y", "-s", "512", "-o", traceFile, // -y: paths behind directory descriptors
 		"-e", "trace=%process,%network,%file",
 		"--", bwrapPath,
 	}

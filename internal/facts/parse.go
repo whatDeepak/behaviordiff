@@ -22,6 +22,9 @@ var (
 	lineRe       = regexp.MustCompile(`^(\d+)\s+([a-z_0-9]+)\((.*)\)\s+=\s+(-?\d+|0x[0-9a-f]+|\?)(?:\s+([A-Z][A-Z0-9_]+))?`)
 	unfinishedRe = regexp.MustCompile(`^(\d+)\s+(.*)\s<unfinished \.\.\.>$`)
 	resumedRe    = regexp.MustCompile(`^(\d+)\s+<\.\.\. [a-z_0-9]+ resumed>(.*)$`)
+	// retPathRe matches the path strace -y appends to a returned descriptor. A directory name in it can
+	// look like the end of the call, so it is cut off before lineRe runs.
+	retPathRe = regexp.MustCompile(`(\)\s+=\s+\d+)<[^<>]*>(?:\(deleted\))?$`)
 )
 
 // ParseTrace reads strace -f output and joins "<unfinished ...>" and "<... resumed>" halves.
@@ -46,7 +49,7 @@ func ParseTrace(r io.Reader) ([]Event, error) {
 			delete(pending, pid)
 			line = head + m[2]
 		}
-		m := lineRe.FindStringSubmatch(line)
+		m := lineRe.FindStringSubmatch(retPathRe.ReplaceAllString(line, "$1"))
 		if m == nil {
 			continue
 		}
@@ -56,13 +59,52 @@ func ParseTrace(r io.Reader) ([]Event, error) {
 	return out, sc.Err()
 }
 
-var quotedRe = regexp.MustCompile(`"((?:[^"\\]|\\.)*)"`)
+// tokenRe matches a quoted string, or a descriptor with the path strace -y annotates it with. Strace
+// escapes < and > inside that path but not quotes in a way a string match can skip, so both are matched
+// in one left to right pass.
+var tokenRe = regexp.MustCompile(`"((?:[^"\\]|\\.)*)"|\b(AT_FDCWD|\d+)(?:<([^<>]*)>(?:\(deleted\))?)?`)
 
 // quoted returns every quoted string in s, unescaped.
 func quoted(s string) []string {
 	var out []string
-	for _, m := range quotedRe.FindAllStringSubmatch(s, -1) {
-		out = append(out, unescape(m[1]))
+	for _, m := range tokenRe.FindAllStringSubmatchIndex(s, -1) {
+		if m[2] >= 0 {
+			out = append(out, unescape(s[m[2]:m[3]]))
+		}
+	}
+	return out
+}
+
+// bare returns s without strings and descriptors, so that file names are not read as flags.
+func bare(s string) string { return tokenRe.ReplaceAllString(s, "") }
+
+// pathArg is one string argument, with the descriptor argument right before it, if there is one.
+type pathArg struct {
+	path string
+	fd   string // "AT_FDCWD", a descriptor number, or "" when the call takes none
+	dir  string // the path strace annotated fd with
+}
+
+func pathArgs(s string) []pathArg {
+	var out []pathArg
+	var fd, dir string
+	end := -1 // where the last descriptor ended
+	for _, m := range tokenRe.FindAllStringSubmatchIndex(s, -1) {
+		if m[2] < 0 {
+			fd, dir, end = s[m[4]:m[5]], "", m[1]
+			if m[6] >= 0 {
+				dir = unescape(s[m[6]:m[7]])
+			}
+			continue
+		}
+		a := pathArg{path: unescape(s[m[2]:m[3]])}
+		if end >= 0 && s[end:m[0]] == ", " {
+			a.fd, a.dir = fd, dir
+		}
+		if a.path == "" && strings.Contains(s[m[1]:], "AT_EMPTY_PATH") { // the descriptor is the file
+			a.path = a.dir
+		}
+		out = append(out, a)
 	}
 	return out
 }

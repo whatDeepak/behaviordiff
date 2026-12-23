@@ -153,14 +153,17 @@ func Extract(events []Event, o Options) []Fact {
 				continue
 			}
 			q := quoted(e.Args)
-			if e.Call == "execveat" && len(q) > 0 {
-				q = q[1:]
-			}
 			if len(q) == 0 || q[0] == "/usr/bin/bwrap" { // the launcher's own argv holds random canaries
 				continue
 			}
 			armed = true
-			v := path.Base(q[0])
+			name := q[0]
+			if e.Call == "execveat" { // the path may be relative to, or be, the descriptor
+				if p, ok := cwd.resolve(e.PID, pathArgs(e.Args)[0]); ok {
+					name = p
+				}
+			}
+			v := path.Base(name)
 			if len(q) > 2 { // q[0] is the path, q[1] is argv0
 				for _, a := range NormArgs(q[2:]) {
 					v += " " + a
@@ -181,30 +184,41 @@ func Extract(events []Event, o Options) []Fact {
 				}
 			}
 		case "open", "openat", "openat2", "creat":
-			q := quoted(e.Args)
-			if len(q) == 0 {
+			a := pathArgs(e.Args)
+			if len(a) == 0 {
 				continue
 			}
-			p, ok := cwd.resolve(e.PID, q[0])
+			p, ok := cwd.resolve(e.PID, a[0])
 			if !ok {
 				continue
 			}
-			flags := strings.Join(flagRe.FindAllString(e.Args, -1), "|")
+			flags := strings.Join(flagRe.FindAllString(bare(e.Args), -1), "|")
 			if e.Call == "creat" || strings.Contains(flags, "O_WRONLY") || strings.Contains(flags, "O_RDWR") ||
 				strings.Contains(flags, "O_CREAT") || strings.Contains(flags, "O_TRUNC") || strings.Contains(flags, "O_APPEND") {
 				write(p)
 			} else {
 				read(p)
 			}
-		case "rename", "renameat", "renameat2", "link", "linkat", "symlink", "symlinkat":
-			for _, s := range quoted(e.Args) {
-				if p, ok := cwd.resolve(e.PID, s); ok {
+		case "rename", "renameat", "renameat2", "link", "linkat":
+			for _, a := range pathArgs(e.Args) {
+				if p, ok := cwd.resolve(e.PID, a); ok {
+					write(p)
+				}
+			}
+		case "symlink", "symlinkat":
+			if a := pathArgs(e.Args); len(a) == 2 { // target, link
+				target := pathArg{path: a[0].path}
+				if p, ok := cwd.resolve(e.PID, a[1]); ok {
+					write(p)
+					target.dir = path.Dir(p) // a relative target is relative to the link, not to the caller
+				}
+				if p, ok := cwd.resolve(e.PID, target); ok {
 					write(p)
 				}
 			}
 		case "unlink", "unlinkat", "truncate":
-			if q := quoted(e.Args); len(q) > 0 {
-				if p, ok := cwd.resolve(e.PID, q[0]); ok {
+			if a := pathArgs(e.Args); len(a) > 0 {
+				if p, ok := cwd.resolve(e.PID, a[0]); ok {
 					write(p)
 				}
 			}

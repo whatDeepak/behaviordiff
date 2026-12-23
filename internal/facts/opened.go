@@ -17,22 +17,28 @@ func (c cwds) follow(e Event) {
 			c[n] = c[e.PID]
 		}
 	case "chdir":
-		if q := quoted(e.Args); len(q) > 0 && e.Errno == "" {
-			if p, ok := c.resolve(e.PID, q[0]); ok {
+		if a := pathArgs(e.Args); len(a) > 0 && e.Errno == "" {
+			if p, ok := c.resolve(e.PID, a[0]); ok {
 				c[e.PID] = p
 			}
 		}
 	}
 }
 
-func (c cwds) resolve(pid int, p string) (string, bool) {
-	if strings.HasPrefix(p, "/") {
-		return path.Clean(p), true
+// resolve makes a path argument absolute. A relative path is relative to the directory the call named,
+// or to the working directory when it named none. It is never guessed for an unknown descriptor.
+func (c cwds) resolve(pid int, a pathArg) (string, bool) {
+	if strings.HasPrefix(a.path, "/") {
+		return path.Clean(a.path), true
 	}
-	if d := c[pid]; d != "" && p != "" {
-		return path.Join(d, p), true
+	dir := a.dir
+	if dir == "" && (a.fd == "" || a.fd == "AT_FDCWD") {
+		dir = c[pid]
 	}
-	return "", false
+	if a.path == "" || !strings.HasPrefix(dir, "/") {
+		return "", false
+	}
+	return path.Join(dir, a.path), true
 }
 
 // Opened returns the files under work that were opened or executed, sorted. Directory listings and
@@ -43,7 +49,7 @@ func Opened(events []Event, work string) []string {
 		cwd.follow(e)
 		switch e.Call {
 		case "open", "openat", "openat2":
-			if e.Errno != "" || slices.Contains(flagRe.FindAllString(e.Args, -1), "O_DIRECTORY") {
+			if e.Errno != "" || slices.Contains(flagRe.FindAllString(bare(e.Args), -1), "O_DIRECTORY") {
 				continue
 			}
 		case "execve", "execveat":
@@ -53,11 +59,8 @@ func Opened(events []Event, work string) []string {
 		default:
 			continue
 		}
-		q := quoted(e.Args)
-		// A relative path after a directory descriptor is not relative to the working directory.
-		dirfd := e.Call == "openat" || e.Call == "openat2" || e.Call == "execveat"
-		if len(q) > 0 && (!dirfd || strings.HasPrefix(q[0], "/") || strings.HasPrefix(e.Args, "AT_FDCWD")) {
-			if p, ok := cwd.resolve(e.PID, q[0]); ok && strings.HasPrefix(p, work+"/") {
+		if a := pathArgs(e.Args); len(a) > 0 {
+			if p, ok := cwd.resolve(e.PID, a[0]); ok && strings.HasPrefix(p, work+"/") {
 				seen[p] = true
 			}
 		}
