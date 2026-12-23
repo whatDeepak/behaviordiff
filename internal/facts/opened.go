@@ -34,6 +34,10 @@ func (c cwds) follow(e Event) {
 				c.own(n, e.PID)
 			}
 		}
+	case "unshare": // the caller stops sharing its directory
+		if f := bare(e.Args); e.Ret == "0" && (strings.Contains(f, "CLONE_FS") || strings.Contains(f, "CLONE_NEWNS") || strings.Contains(f, "CLONE_NEWUSER")) {
+			c.own(e.PID, e.PID)
+		}
 	case "execve", "execveat": // a new program no longer shares its directory
 		if e.Ret == "0" {
 			c.own(e.PID, e.PID)

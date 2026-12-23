@@ -77,7 +77,7 @@ func StraceArgs(traceFile string, bwrapPath string, c Config) []string {
 		// -y shows the paths behind descriptors. --decode-pids=pidns adds the outer pid to each pid the
 		// sandbox's own namespace returns.
 		"-f", "-y", "--decode-pids=pidns", "-s", "512", "-o", traceFile,
-		"-e", "trace=%process,%network,%file,fchdir",
+		"-e", "trace=%process,%network,%file,fchdir,unshare",
 		"--", bwrapPath,
 	}
 	return append(a, Args(c)...)

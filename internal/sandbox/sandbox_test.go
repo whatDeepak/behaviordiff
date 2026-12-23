@@ -54,7 +54,7 @@ func TestArgsEnvIsSorted(t *testing.T) {
 
 func TestStraceArgsWrapBwrap(t *testing.T) {
 	a := StraceArgs("/out/trace.txt", "/usr/bin/bwrap", cfg())
-	if a[0] != "-f" || !slices.Contains(a, "-y") || !slices.Contains(a, "--decode-pids=pidns") || !slices.Contains(a, "trace=%process,%network,%file,fchdir") || !slices.Contains(a, "512") || a[slices.Index(a, "--")+1] != "/usr/bin/bwrap" {
+	if a[0] != "-f" || !slices.Contains(a, "-y") || !slices.Contains(a, "--decode-pids=pidns") || !slices.Contains(a, "trace=%process,%network,%file,fchdir,unshare") || !slices.Contains(a, "512") || a[slices.Index(a, "--")+1] != "/usr/bin/bwrap" {
 		t.Errorf("bad strace args: %v", a)
 	}
 }

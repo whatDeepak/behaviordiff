@@ -81,3 +81,34 @@ func TestOpenedFollowsChildren(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+// A thread that unshares its directory moves alone.
+func TestUnshareSplitsTheDirectory(t *testing.T) {
+	got := extract(t, `100 chdir("/home/sandbox") = 0
+100 clone3(`+threadFlags+`) = 3 /* 101 in strace's PID NS */
+101 unshare(CLONE_FS) = 0
+101 chdir("/work") = 0
+100 unlink(".bashrc") = 0
+`)
+	if !has(got, PersistenceWrite, "$HOME/.bashrc") {
+		t.Errorf("missing the write to $HOME/.bashrc: %v", got)
+	}
+}
+
+// strace cannot translate the pid of a child that is already gone, which happens when the parent
+// ignores SIGCHLD. The child is then the process that appeared during the call.
+func TestChildGoneBeforeTheForkReturns(t *testing.T) {
+	got := extract(t, `100 chdir("/home/sandbox") = 0
+100 vfork( <unfinished ...>
+200 unlink(".bashrc") = 0
+200 +++ exited with 0 +++
+100 <... vfork resumed>)              = 4
+100 vfork( <unfinished ...>
+200 unlink(".profile") = 0
+200 +++ exited with 0 +++
+100 <... vfork resumed>)              = 5
+`)
+	if !has(got, PersistenceWrite, "$HOME/.bashrc") || !has(got, PersistenceWrite, "$HOME/.profile") {
+		t.Errorf("missing writes under $HOME: %v", got)
+	}
+}
