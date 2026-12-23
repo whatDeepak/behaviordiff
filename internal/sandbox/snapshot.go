@@ -103,6 +103,9 @@ func hashFile(p string, size int64) (sum [sha256.Size]byte, err error) {
 	return sum, nil
 }
 
+// Larger files are told apart by size alone: a script can leave a huge sparse one.
+const describeLimit = 16 << 20
+
 // Describe says what is at p without following a symlink there: absent, its mode and, for a regular
 // file, a hash of its content.
 func Describe(p string) string {
@@ -112,6 +115,9 @@ func Describe(p string) string {
 	}
 	if !info.Mode().IsRegular() {
 		return info.Mode().String()
+	}
+	if info.Size() > describeLimit {
+		return fmt.Sprintf("%s %d", info.Mode(), info.Size())
 	}
 	sum, err := hashFile(p, info.Size())
 	if err != nil {

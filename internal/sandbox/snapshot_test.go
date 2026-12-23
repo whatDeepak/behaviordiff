@@ -93,3 +93,24 @@ func TestHashingNeverFollowsALinkOrBlocks(t *testing.T) {
 		}
 	}
 }
+
+// A script can leave a huge sparse file behind; describing it must not read it all.
+func TestDescribeDoesNotReadHugeFiles(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "f")
+	if err := os.WriteFile(p, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(p, 1<<40); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan string, 1)
+	go func() { done <- Describe(p) }()
+	select {
+	case got := <-done:
+		if got == "" {
+			t.Error("reported absent")
+		}
+	case <-time.After(2 * time.Second):
+		t.Error("still reading")
+	}
+}

@@ -97,3 +97,24 @@ func TestInstallScriptBackgroundProcessesAreWaitedFor(t *testing.T) {
 		t.Errorf("the background process was cut off:\n%s", out)
 	}
 }
+
+// npm takes the project root from any level above a --subdir.
+func TestSetupCoversEveryLevelAboveSubdir(t *testing.T) {
+	ws := t.TempDir()
+	os.MkdirAll(filepath.Join(ws, "a", "b"), 0o755)
+	before := testSetup(ws, "a/b")
+	for _, name := range []string{"a/package.json", "a/.npmrc"} {
+		os.WriteFile(filepath.Join(ws, name), []byte("x"), 0o644)
+		if testSetup(ws, "a/b")[name] == before[name] {
+			t.Errorf("%s: change not seen", name)
+		}
+	}
+}
+
+// Waiting for leftover processes must not look like something a package ran.
+func TestWaitingAddsNoProcessOfItsOwn(t *testing.T) {
+	dir, _ := installRun(t, map[string]string{"dep/package.json": `{"name":"dep","version":"1.0.0","scripts":{"postinstall":"(read x < /dev/zero & p=$!; node -e \"setTimeout(()=>{},800)\"; kill $p) &"}}`})
+	if strings.Contains(output(t, dir, "trace-install.txt"), `["sleep"`) {
+		t.Error("the wait ran sleep")
+	}
+}

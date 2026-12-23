@@ -100,20 +100,27 @@ func loadRun(dir string) (fs []facts.Fact, ev []facts.Event, reason string, err 
 	if err != nil {
 		return nil, nil, "", err
 	}
-	var written []string
-	for _, p := range changes.Paths {
-		written = append(written, path.Join(sandbox.HomeDir, p))
+	installChanges, err := runner.ReadInstallHomeChanges(dir)
+	if err != nil {
+		return nil, nil, "", err
 	}
 	unresolved, first := 0, ""
-	o := facts.Options{Home: sandbox.HomeDir, Work: sandbox.WorkDir, Written: written, Unresolved: func(call, path string) {
-		if unresolved++; unresolved == 1 {
-			first = fmt.Sprintf("%s %q", call, path)
+	// Each trace is read on its own, with its own home changes: the two sandboxes reuse the same
+	// process numbers, and what one phase did must not be counted for the other.
+	extract := func(events []facts.Event, changes runner.HomeChanges) []facts.Fact {
+		var written []string
+		for _, p := range changes.Paths {
+			written = append(written, path.Join(sandbox.HomeDir, p))
 		}
-	}}
-	// Each trace is read on its own: the two sandboxes reuse the same process numbers.
-	fs = facts.Extract(ev, o)
+		return facts.Extract(events, facts.Options{Home: sandbox.HomeDir, Work: sandbox.WorkDir, Written: written, Unresolved: func(call, path string) {
+			if unresolved++; unresolved == 1 {
+				first = fmt.Sprintf("%s %q", call, path)
+			}
+		}})
+	}
+	fs = extract(ev, changes)
 	if len(install) > 0 {
-		for _, f := range facts.Extract(install, o) {
+		for _, f := range extract(install, installChanges) {
 			f.Phase = facts.PhaseInstall
 			fs = append(fs, f)
 		}
@@ -124,8 +131,10 @@ func loadRun(dir string) (fs []facts.Fact, ev []facts.Event, reason string, err 
 	if facts.Ambiguous(ev) || facts.Ambiguous(install) {
 		why = append(why, "the trace does not show which process started which")
 	}
-	if changes.Incomplete != "" {
-		why = append(why, "the fake home could not be fully compared: "+changes.Incomplete)
+	for _, c := range []runner.HomeChanges{installChanges, changes} {
+		if c.Incomplete != "" {
+			why = append(why, "the fake home could not be fully compared: "+c.Incomplete)
+		}
 	}
 	if unresolved > 0 {
 		why = append(why, fmt.Sprintf("%d path(s) could not be resolved, first: %s", unresolved, first))

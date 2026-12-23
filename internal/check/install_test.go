@@ -84,3 +84,29 @@ func TestPhasesAreComparedSeparately(t *testing.T) {
 		t.Errorf("old %v new %v", old, new)
 	}
 }
+
+// A file one phase left in the home must not be counted for the other.
+func TestHomeChangesBelongToOnePhase(t *testing.T) {
+	dir := t.TempDir()
+	exec := `1 execve("/usr/bin/node", ["node"], 0x1 /* 1 var */) = 0` + "\n"
+	for name, body := range map[string]string{
+		"trace.txt": exec, "trace-install.txt": exec,
+		"home-changes.json": `{"paths":[".bashrc"]}`, "home-changes-install.json": `{"paths":[".profile"]}`,
+	} {
+		os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644)
+	}
+	fs, _, err := LoadRun(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for f, want := range map[facts.Fact]bool{
+		{Type: facts.PersistenceWrite, Value: "$HOME/.bashrc"}:                             true,
+		{Type: facts.PersistenceWrite, Value: "$HOME/.bashrc", Phase: facts.PhaseInstall}:  false,
+		{Type: facts.PersistenceWrite, Value: "$HOME/.profile"}:                            false,
+		{Type: facts.PersistenceWrite, Value: "$HOME/.profile", Phase: facts.PhaseInstall}: true,
+	} {
+		if slices.Contains(fs, f) != want {
+			t.Errorf("want %v present=%v in %v", f, want, fs)
+		}
+	}
+}
