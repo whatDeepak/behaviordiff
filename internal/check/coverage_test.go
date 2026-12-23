@@ -91,7 +91,7 @@ func TestCoverageIsNotFooledByTheLockfile(t *testing.T) {
 	evil := `,"node_modules/dep":{"version":"2.0.0","integrity":"b"`
 	for name, head := range map[string]string{
 		"other-case entry keys":   lockfile(evil + `,"Version":"1.0.0","Integrity":"a"}`),
-		"other-case packages map": `{"packages":{"":{}` + depV2 + `},"Packages":{"":{}` + depV1 + `}}`,
+		"other-case packages map": `{"lockfileVersion":3,"packages":{"":{}` + depV2 + `},"Packages":{"":{}` + depV1 + `}}`,
 		"other-case link":         lockfile(evil + `,"Link":true}`),
 		"turned into a link":      lockfile(`,"node_modules/dep":{"resolved":"evil","link":true}`),
 	} {
@@ -103,5 +103,24 @@ func TestCoverageIsNotFooledByTheLockfile(t *testing.T) {
 	b := `,"node_modules/dep":{"version":"1.0.0","resolved":"b"}`
 	if rep, md := covered(t, "", lockfile(a), lockfile(b)); rep.ExitCode() != ExitInconclusive {
 		t.Errorf("new resolved: exit %d:\n%s", rep.ExitCode(), md)
+	}
+}
+
+func TestCoverageComparesWhatNpmReads(t *testing.T) {
+	a := `,"node_modules/dep":{"version":"1.0.0"}`
+	// Re-escaping a value changes nothing npm installs, so it must not count as a change.
+	same := `,"node_modules/dep":{"version":"1\u002e0.0"}`
+	if rep, md := covered(t, "", lockfile(a), lockfile(same)); !strings.Contains(md, "No package changed") {
+		t.Errorf("re-escaped: exit %d:\n%s", rep.ExitCode(), md)
+	}
+	for _, field := range []string{`"name":"other"`, `"inBundle":true`, `"bin":{"x":"x.js"}`} {
+		head := `,"node_modules/dep":{"version":"1.0.0",` + field + `}`
+		if rep, md := covered(t, "", lockfile(a), lockfile(head)); rep.ExitCode() != ExitInconclusive {
+			t.Errorf("%s: exit %d:\n%s", field, rep.ExitCode(), md)
+		}
+	}
+	v1 := `{"lockfileVersion":1,"packages":{"":{}` + a + `}}`
+	if rep, md := covered(t, "", v1, v1); rep.ExitCode() != ExitInconclusive {
+		t.Errorf("lockfileVersion 1: exit %d:\n%s", rep.ExitCode(), md)
 	}
 }

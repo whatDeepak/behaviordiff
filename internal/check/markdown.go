@@ -99,7 +99,7 @@ func Markdown(r Report) string {
 	case len(r.Reasons) > 0:
 		b.WriteString("**Inconclusive.** Nothing added was found, but not every test run succeeded, so this is not a clean result.\n")
 	case r.Coverage.Unknown:
-		b.WriteString("**Inconclusive.** Could not tell which packages changed (a lockfile has no `packages` map), so this is not a clean result.\n")
+		b.WriteString("**Inconclusive.** Could not tell which packages changed (a lockfile is not version 2 or 3 with a `packages` map), so this is not a clean result.\n")
 	case r.Inconclusive:
 		fmt.Fprintf(&b, "**Inconclusive.** The tests never opened a file in any of the %d changed package(s), so this is not a clean result.\n", len(r.Coverage.Changed))
 	default:

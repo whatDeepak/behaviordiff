@@ -21,8 +21,18 @@ func (c Coverage) notExercised() bool {
 	return c.Unknown || (len(c.Changed) > 0 && len(c.Opened) == 0)
 }
 
-// lockEntry holds the raw fields that decide which code npm installs.
-type lockEntry struct{ version, integrity, resolved, link string }
+// lockEntry holds the fields that decide which code npm installs.
+type lockEntry struct{ version, integrity, resolved, link, name, inBundle, bin string }
+
+// field returns a value in one canonical spelling, so that escaping it differently is not a change.
+func field(raw json.RawMessage) string {
+	var v any
+	if json.Unmarshal(raw, &v) != nil {
+		return ""
+	}
+	b, _ := json.Marshal(v)
+	return string(b)
+}
 
 // installed returns the lockfile's installed packages, or false if it cannot say. Keys are looked up
 // exactly, as npm does: decoding into a struct ignores case, so a pull request could add "Version" or
@@ -34,14 +44,16 @@ func installed(lockfile string) (map[string]lockEntry, bool) {
 	}
 	var top map[string]json.RawMessage
 	var packages map[string]map[string]json.RawMessage
-	if json.Unmarshal(b, &top) != nil || json.Unmarshal(top["packages"], &packages) != nil || packages == nil {
+	if json.Unmarshal(b, &top) != nil || json.Unmarshal(top["packages"], &packages) != nil || packages == nil ||
+		(field(top["lockfileVersion"]) != "2" && field(top["lockfileVersion"]) != "3") {
 		return nil, false
 	}
 	out := map[string]lockEntry{}
 	for k, e := range packages {
 		// The root and local directories are the project's own code.
 		if strings.Contains(k, "node_modules/") {
-			out[k] = lockEntry{string(e["version"]), string(e["integrity"]), string(e["resolved"]), string(e["link"])}
+			out[k] = lockEntry{field(e["version"]), field(e["integrity"]), field(e["resolved"]), field(e["link"]),
+				field(e["name"]), field(e["inBundle"]), field(e["bin"])}
 		}
 	}
 	return out, true
