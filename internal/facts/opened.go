@@ -28,7 +28,7 @@ func (c cwds) follow(e Event) {
 	switch e.Call {
 	case "clone", "clone3", "fork", "vfork":
 		if n, err := strconv.Atoi(e.Ret); err == nil && n > 0 {
-			if strings.Contains(bare(e.Args), "CLONE_FS") {
+			if strings.Contains(bare(e.Args), "CLONE_FS") && !e.Guessed {
 				c[n] = c.of(e.PID)
 			} else {
 				c.own(n, e.PID)
