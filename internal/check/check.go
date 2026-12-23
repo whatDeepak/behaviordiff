@@ -83,6 +83,9 @@ func loadRun(dir string) (fs []facts.Fact, ev []facts.Event, reason string, err 
 			reason = fmt.Sprintf("%s: test exit %d, timed_out=%v", dir, m.ExitCode, m.TimedOut)
 		}
 	}
+	if reason == "" && facts.Ambiguous(ev) {
+		reason = fmt.Sprintf("%s: the trace does not show which process started which", dir)
+	}
 	return facts.Extract(ev, facts.Options{Home: sandbox.HomeDir, Work: sandbox.WorkDir}), ev, reason, nil
 }
 

@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"io"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -16,6 +17,17 @@ type Event struct {
 	Args  string
 	Ret   string
 	Errno string
+	// Guessed marks a process creation whose child was paired by order of appearance.
+	Guessed bool
+}
+
+// ambiguousCall is an event ParseTrace adds when it cannot tell which call started a process.
+const ambiguousCall = "ambiguous"
+
+// Ambiguous reports whether the trace left open which process started which, so that relative paths
+// may have been resolved against the wrong directory or not at all.
+func Ambiguous(events []Event) bool {
+	return slices.ContainsFunc(events, func(e Event) bool { return e.Call == ambiguousCall })
 }
 
 var (
@@ -36,25 +48,26 @@ func ParseTrace(r io.Reader) ([]Event, error) {
 	// A new process can run before the call that created it returns, so that call takes its place in
 	// the order where it started.
 	slots := map[int]int{}
-	// seen and born name the child of a call whose returned pid strace could not translate: the
-	// process that first appeared while the call was running.
-	seen := map[int]bool{}
-	born := map[int]int{} // parent pid to child pid
+	// strace cannot translate the returned pid of a child that is already gone. Such a child is paired
+	// with its call after the whole trace is read, because a later line may name it for another call.
+	seen, named := map[int]bool{}, map[int]bool{}
+	type appearance struct {
+		pid   int
+		calls []int // places in out of the calls pending when it appeared
+	}
+	var appeared []appearance
+	untranslated := map[int]bool{} // places in out of successful calls with no translated pid
 	var out []Event
 	for sc.Scan() {
 		line := sc.Text()
 		if f := strings.Fields(line); len(f) > 1 {
 			if pid, err := strconv.Atoi(f[0]); err == nil {
-				if !seen[pid] {
-					newest, parent := -1, 0
-					for p, i := range slots {
-						if _, taken := born[p]; !taken && i > newest {
-							newest, parent = i, p
-						}
+				if !seen[pid] && len(slots) > 0 {
+					n := appearance{pid: pid}
+					for _, i := range slots {
+						n.calls = append(n.calls, i)
 					}
-					if newest >= 0 {
-						born[parent] = pid
-					}
+					appeared = append(appeared, n)
 				}
 				// An exit frees the pid for reuse. "superseded" does not: that pid lives on.
 				seen[pid] = !(len(f) > 2 && f[1] == "+++" && (f[2] == "exited" || f[2] == "killed"))
@@ -64,7 +77,6 @@ func ParseTrace(r io.Reader) ([]Event, error) {
 			pid, _ := strconv.Atoi(m[1])
 			pending[pid] = m[1] + " " + m[2]
 			delete(slots, pid)
-			delete(born, pid)
 			if forkRe.MatchString(line) {
 				slots[pid] = len(out)
 				out = append(out, Event{})
@@ -90,24 +102,49 @@ func ParseTrace(r io.Reader) ([]Event, error) {
 			e.Ret = m[5]
 			if forkRe.MatchString(line) { // this child has a parent
 				child, _ := strconv.Atoi(m[5])
-				seen[child] = true
-				for parent, c := range born {
-					if c == child {
-						delete(born, parent)
-					}
-				}
+				seen[child], named[child] = true, true
 			}
 		}
 		if i, ok := slots[pid]; ok {
 			delete(slots, pid)
-			if child, ok := born[pid]; ok && m[5] == "" && e.Errno == "" {
-				e.Ret = strconv.Itoa(child)
+			if m[5] == "" && e.Errno == "" {
+				untranslated[i] = true
 			}
-			delete(born, pid)
 			out[i] = e
 			continue
 		}
 		out = append(out, e)
+	}
+	for _, i := range slots { // calls that never returned could have started a child too
+		untranslated[i] = true
+	}
+	ambiguous := false
+	paired := map[int]bool{}
+	for _, n := range appeared {
+		if named[n.pid] {
+			continue
+		}
+		var calls []int
+		for _, i := range n.calls {
+			if untranslated[i] {
+				calls = append(calls, i)
+			}
+		}
+		switch {
+		case len(calls) == 0: // not the child of a pending call
+		case len(calls) > 1 || paired[calls[0]] || out[calls[0]].Call == "":
+			ambiguous = true
+		default:
+			i := calls[0]
+			paired[i] = true
+			out[i].Ret, out[i].Guessed = strconv.Itoa(n.pid), true
+			// A guessed child gets its own copy of the directory. If it should have shared it, a
+			// chdir on either side would be lost, so the trace cannot be trusted.
+			ambiguous = ambiguous || strings.Contains(bare(out[i].Args), "CLONE_FS")
+		}
+	}
+	if ambiguous {
+		out = append(out, Event{Call: ambiguousCall})
 	}
 	return out, sc.Err()
 }
