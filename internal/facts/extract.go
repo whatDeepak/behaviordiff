@@ -70,7 +70,7 @@ func Extract(events []Event, o Options) []Fact {
 			set[Fact{t, v}] = true
 		}
 	}
-	cwd := map[int]string{}
+	cwd := cwds{}
 	home := strings.TrimSuffix(o.Home, "/")
 
 	rel := func(p string) string { // path as it should appear in a fact
@@ -78,15 +78,6 @@ func Extract(events []Event, o Options) []Fact {
 			p = "$HOME" + strings.TrimPrefix(p, home)
 		}
 		return Norm(p)
-	}
-	resolve := func(pid int, p string) (string, bool) {
-		if strings.HasPrefix(p, "/") {
-			return path.Clean(p), true
-		}
-		if c := cwd[pid]; c != "" && p != "" {
-			return path.Join(c, p), true
-		}
-		return "", false
 	}
 	inHome := func(p string) (string, bool) {
 		if home != "" && strings.HasPrefix(p, home+"/") {
@@ -155,17 +146,8 @@ func Extract(events []Event, o Options) []Fact {
 	}
 
 	for _, e := range events {
+		cwd.follow(e)
 		switch e.Call {
-		case "clone", "clone3", "fork", "vfork":
-			if n, err := strconv.Atoi(e.Ret); err == nil && n > 0 {
-				cwd[n] = cwd[e.PID]
-			}
-		case "chdir":
-			if q := quoted(e.Args); len(q) > 0 && e.Errno == "" {
-				if p, ok := resolve(e.PID, q[0]); ok {
-					cwd[e.PID] = p
-				}
-			}
 		case "execve", "execveat":
 			if e.Ret != "0" {
 				continue
@@ -203,7 +185,7 @@ func Extract(events []Event, o Options) []Fact {
 			if len(q) == 0 {
 				continue
 			}
-			p, ok := resolve(e.PID, q[0])
+			p, ok := cwd.resolve(e.PID, q[0])
 			if !ok {
 				continue
 			}
@@ -216,13 +198,13 @@ func Extract(events []Event, o Options) []Fact {
 			}
 		case "rename", "renameat", "renameat2", "link", "linkat", "symlink", "symlinkat":
 			for _, s := range quoted(e.Args) {
-				if p, ok := resolve(e.PID, s); ok {
+				if p, ok := cwd.resolve(e.PID, s); ok {
 					write(p)
 				}
 			}
 		case "unlink", "unlinkat", "truncate":
 			if q := quoted(e.Args); len(q) > 0 {
-				if p, ok := resolve(e.PID, q[0]); ok {
+				if p, ok := cwd.resolve(e.PID, q[0]); ok {
 					write(p)
 				}
 			}

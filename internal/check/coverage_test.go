@@ -1,0 +1,87 @@
+package check
+
+import (
+	"context"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"behaviordiff/internal/runner"
+)
+
+func lockfile(entries string) string {
+	return `{"lockfileVersion":3,"packages":{"":{"name":"p"}` + entries + `}}`
+}
+
+const (
+	depV1 = `,"node_modules/dep":{"version":"1.0.0","integrity":"a"}`
+	depV2 = `,"node_modules/dep":{"version":"2.0.0","integrity":"b"}`
+)
+
+// covered runs a check in which every run of both sides opens the given files.
+func covered(t *testing.T, subdir, base, head string, opens ...string) (Report, string) {
+	o, _ := setup(t, 0)
+	o.Runner.Subdir = subdir
+	write(t, filepath.Join(o.Runner.ProjectRoot, subdir, "package.json"), "{}")
+	write(t, o.Base, base)
+	write(t, o.Head, head)
+	trace := `1 execve("/usr/bin/node", ["node"], 0x1 /* 1 var */) = 0` + "\n"
+	for _, p := range opens {
+		trace += `1 openat(AT_FDCWD, "` + p + `", O_RDONLY) = 3` + "\n"
+	}
+	o.run = func(_ context.Context, ro runner.Options) (runner.Meta, error) {
+		write(t, filepath.Join(ro.OutDir, "trace.txt"), trace)
+		return runner.Meta{}, nil
+	}
+	rep, err := Run(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rep, Markdown(rep)
+}
+
+func TestCoverageVerdicts(t *testing.T) {
+	other := `,"node_modules/other":{"version":"1.0.0"}`
+	nested := `,"node_modules/dep/node_modules/in":{"version":"1.0.0"}`
+	for _, c := range []struct {
+		name, subdir, base, head string
+		opens                    []string
+		exit                     int
+		say                      []string
+	}{
+		{"never opened", "", depV1, depV2, []string{"/work/index.js"}, ExitInconclusive,
+			[]string{"never opened a file in any of the 1 changed"}},
+		{"only package.json", "", depV1, depV2, []string{"/work/node_modules/dep/package.json"}, ExitInconclusive,
+			[]string{"never opened"}},
+		{"nested package is not its parent", "", depV1 + nested, depV2 + nested,
+			[]string{"/work/node_modules/dep/node_modules/in/i.js"}, ExitInconclusive, []string{"never opened"}},
+		{"some opened", "", depV1, depV2 + other, []string{"/work/node_modules/dep/index.js"}, ExitClean,
+			[]string{"opened files in 1 of 2 changed", "node_modules/other"}},
+		{"scoped, in a subdir", "app", "", `,"node_modules/@s/n":{"version":"1.0.0"}`,
+			[]string{"/work/app/node_modules/@s/n/i.js"}, ExitClean, []string{"opened files in 1 of 1 changed"}},
+		{"same version, new integrity", "", depV1, `,"node_modules/dep":{"version":"1.0.0","integrity":"z"}`,
+			nil, ExitInconclusive, []string{"never opened"}},
+		{"only removals", "", depV1, "", nil, ExitClean, []string{"only removes packages"}},
+		{"nothing differs", "", depV1, depV1, nil, ExitClean, []string{"No package changed"}},
+	} {
+		rep, md := covered(t, c.subdir, lockfile(c.base), lockfile(c.head), c.opens...)
+		if rep.ExitCode() != c.exit {
+			t.Errorf("%s: exit %d, want %d", c.name, rep.ExitCode(), c.exit)
+		}
+		for _, s := range c.say {
+			if !strings.Contains(md, s) {
+				t.Errorf("%s: report lacks %q:\n%s", c.name, s, md)
+			}
+		}
+		if strings.Contains(md, "Runs that failed") {
+			t.Errorf("%s: report claims runs failed", c.name)
+		}
+	}
+}
+
+func TestCoverageUnknownWithoutPackagesMap(t *testing.T) {
+	rep, md := covered(t, "", `{"lockfileVersion":1,"dependencies":{}}`, `{"lockfileVersion":1,"dependencies":{}}`)
+	if rep.ExitCode() != ExitInconclusive || !strings.Contains(md, "ould not tell which packages changed") {
+		t.Errorf("exit %d:\n%s", rep.ExitCode(), md)
+	}
+}

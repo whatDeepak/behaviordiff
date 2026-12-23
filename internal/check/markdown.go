@@ -2,6 +2,7 @@ package check
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -54,6 +55,40 @@ func list(b *strings.Builder, title string, fs []facts.Fact) {
 	}
 }
 
+// coverage says how much of the change the tests reached. Package names come from the lockfile.
+func coverage(b *strings.Builder, c Coverage) {
+	switch {
+	case c.Unknown:
+		b.WriteString("\nCould not tell which packages changed.\n")
+		return
+	case len(c.Changed) > 0:
+		fmt.Fprintf(b, "\nThe tests opened files in %d of %d changed package(s).\n", len(c.Opened), len(c.Changed))
+	case c.Removed > 0:
+		b.WriteString("\nThe change only removes packages; there is no new code to run.\n")
+		return
+	default:
+		b.WriteString("\nNo package changed.\n")
+		return
+	}
+	var missed []string
+	for _, k := range c.Changed {
+		if !slices.Contains(c.Opened, k) {
+			missed = append(missed, k)
+		}
+	}
+	if len(missed) == 0 {
+		return
+	}
+	fmt.Fprintf(b, "\n### Changed packages not opened (%d)\n\n", len(missed))
+	for i, k := range missed {
+		if i == maxPerType {
+			fmt.Fprintf(b, "    ...and %d more, see report.json\n", len(missed)-maxPerType)
+			break
+		}
+		fmt.Fprintf(b, "    %s\n", clean(k))
+	}
+}
+
 // Markdown renders the report as a PR comment.
 func Markdown(r Report) string {
 	var b strings.Builder
@@ -61,13 +96,18 @@ func Markdown(r Report) string {
 	switch {
 	case len(r.Added) > 0:
 		fmt.Fprintf(&b, "**The new lockfile added %d behavior(s).**\n", len(r.Added))
-	case r.Inconclusive:
+	case len(r.Reasons) > 0:
 		b.WriteString("**Inconclusive.** Nothing added was found, but not every test run succeeded, so this is not a clean result.\n")
+	case r.Coverage.Unknown:
+		b.WriteString("**Inconclusive.** Could not tell which packages changed (a lockfile has no `packages` map), so this is not a clean result.\n")
+	case r.Inconclusive:
+		fmt.Fprintf(&b, "**Inconclusive.** The tests never opened a file in any of the %d changed package(s), so this is not a clean result.\n", len(r.Coverage.Changed))
 	default:
 		b.WriteString("**No added behavior** in what the tests exercised.\n")
 	}
+	coverage(&b, r.Coverage)
 	list(&b, "Added: in every new run, in no old run", r.Added)
-	if r.Inconclusive {
+	if len(r.Reasons) > 0 {
 		fmt.Fprintf(&b, "\n### Runs that failed or timed out (%d)\n\n", len(r.Reasons))
 		for i, s := range r.Reasons {
 			if i == maxReasons {
