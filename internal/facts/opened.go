@@ -53,7 +53,10 @@ func Opened(events []Event, work string) []string {
 		default:
 			continue
 		}
-		if q := quoted(e.Args); len(q) > 0 {
+		q := quoted(e.Args)
+		// A relative path after a directory descriptor is not relative to the working directory.
+		dirfd := e.Call == "openat" || e.Call == "openat2" || e.Call == "execveat"
+		if len(q) > 0 && (!dirfd || strings.HasPrefix(q[0], "/") || strings.HasPrefix(e.Args, "AT_FDCWD")) {
 			if p, ok := cwd.resolve(e.PID, q[0]); ok && strings.HasPrefix(p, work+"/") {
 				seen[p] = true
 			}

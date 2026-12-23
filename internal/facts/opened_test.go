@@ -17,6 +17,7 @@ func TestOpenedListsFilesOpenedOrExecuted(t *testing.T) {
 2 openat(AT_FDCWD, "/work/missing.js", O_RDONLY) = -1 ENOENT (No such file or directory)
 2 openat(AT_FDCWD, "/work/dir", O_RDONLY|O_DIRECTORY) = 6
 2 openat(AT_FDCWD, "/usr/lib/outside.so", O_RDONLY) = 7
+2 openat(5, "node_modules/x/other-dir.js", O_RDONLY) = 8
 `
 	ev, err := ParseTrace(strings.NewReader(trace))
 	if err != nil {

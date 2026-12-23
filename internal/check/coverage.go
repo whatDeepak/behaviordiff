@@ -21,28 +21,30 @@ func (c Coverage) notExercised() bool {
 	return c.Unknown || (len(c.Changed) > 0 && len(c.Opened) == 0)
 }
 
-type lockEntry struct {
-	Version, Integrity string
-	Link               bool
-}
+// lockEntry holds the raw fields that decide which code npm installs.
+type lockEntry struct{ version, integrity, resolved, link string }
 
-// installed returns the lockfile's installed packages, or false if it cannot say.
+// installed returns the lockfile's installed packages, or false if it cannot say. Keys are looked up
+// exactly, as npm does: decoding into a struct ignores case, so a pull request could add "Version" or
+// "Packages" to show this tool something other than what gets installed.
 func installed(lockfile string) (map[string]lockEntry, bool) {
 	b, err := os.ReadFile(lockfile)
 	if err != nil {
 		return nil, false
 	}
-	var l struct{ Packages map[string]lockEntry }
-	if json.Unmarshal(b, &l) != nil || l.Packages == nil {
+	var top map[string]json.RawMessage
+	var packages map[string]map[string]json.RawMessage
+	if json.Unmarshal(b, &top) != nil || json.Unmarshal(top["packages"], &packages) != nil || packages == nil {
 		return nil, false
 	}
-	for k, e := range l.Packages {
-		// The root and local directory dependencies are the project's own code.
-		if e.Link || !strings.Contains(k, "node_modules/") {
-			delete(l.Packages, k)
+	out := map[string]lockEntry{}
+	for k, e := range packages {
+		// The root and local directories are the project's own code.
+		if strings.Contains(k, "node_modules/") {
+			out[k] = lockEntry{string(e["version"]), string(e["integrity"]), string(e["resolved"]), string(e["link"])}
 		}
 	}
-	return l.Packages, true
+	return out, true
 }
 
 // owner returns the lockfile entry a file below the project belongs to and its path inside it.

@@ -85,3 +85,23 @@ func TestCoverageUnknownWithoutPackagesMap(t *testing.T) {
 		t.Errorf("exit %d:\n%s", rep.ExitCode(), md)
 	}
 }
+
+// The lockfile comes from the pull request, and npm reads its keys case-sensitively.
+func TestCoverageIsNotFooledByTheLockfile(t *testing.T) {
+	evil := `,"node_modules/dep":{"version":"2.0.0","integrity":"b"`
+	for name, head := range map[string]string{
+		"other-case entry keys":   lockfile(evil + `,"Version":"1.0.0","Integrity":"a"}`),
+		"other-case packages map": `{"packages":{"":{}` + depV2 + `},"Packages":{"":{}` + depV1 + `}}`,
+		"other-case link":         lockfile(evil + `,"Link":true}`),
+		"turned into a link":      lockfile(`,"node_modules/dep":{"resolved":"evil","link":true}`),
+	} {
+		if rep, md := covered(t, "", lockfile(depV1), head); rep.ExitCode() != ExitInconclusive {
+			t.Errorf("%s: exit %d:\n%s", name, rep.ExitCode(), md)
+		}
+	}
+	a := `,"node_modules/dep":{"version":"1.0.0","resolved":"a"}`
+	b := `,"node_modules/dep":{"version":"1.0.0","resolved":"b"}`
+	if rep, md := covered(t, "", lockfile(a), lockfile(b)); rep.ExitCode() != ExitInconclusive {
+		t.Errorf("new resolved: exit %d:\n%s", rep.ExitCode(), md)
+	}
+}
