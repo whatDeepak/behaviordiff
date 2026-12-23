@@ -196,12 +196,22 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 	for k, v := range can.Env {
 		env[k] = v
 	}
-	cfg := sandbox.Config{Workspace: ws, Home: home, ToolDirs: []string{toolRoot}, Subdir: o.Subdir, Env: env, Command: o.TestCmd}
+	cfg := sandbox.Config{Workspace: ws, Home: home, ToolDirs: []string{toolRoot}, Subdir: o.Subdir, Env: env, Command: o.TestCmd, Untrusted: true}
 	strace, err := exec.LookPath("strace")
 	if err != nil {
 		return m, err
 	}
 	trace := filepath.Join(out, "trace.txt")
+	// Outside every sandbox mount, so package code cannot change what a later run loads.
+	filterPath := filepath.Join(out, "seccomp.bpf")
+	if err := os.WriteFile(filterPath, sandbox.Filter(), 0o644); err != nil {
+		return m, err
+	}
+	filter, err := os.Open(filterPath)
+	if err != nil {
+		return m, err
+	}
+	defer filter.Close()
 	tctx, cancel := context.WithTimeout(ctx, o.Timeout)
 	defer cancel()
 	cmd := exec.CommandContext(tctx, strace, sandbox.StraceArgs(trace, bwrap, cfg)...)
@@ -217,6 +227,7 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 	defer stderr.Close()
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	cmd.Env = []string{"PATH=" + basePath}
+	cmd.ExtraFiles = []*os.File{filter} // file descriptor 3
 	runErr := cmd.Run()
 	m.DurationMs = time.Since(m.Started).Milliseconds()
 	m.TimedOut = errors.Is(tctx.Err(), context.DeadlineExceeded)

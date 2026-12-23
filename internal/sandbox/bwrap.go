@@ -22,6 +22,9 @@ type Config struct {
 	Network   bool     // keep the host network: only for the prefetch, which runs no package code
 	Cache     string   // optional host directory, mounted read-write at CacheDir
 	ROFiles   []string // extra host files mounted read-only at the same path
+	// Untrusted closes ways around the trace: no new user namespaces (so no mounts that rename the
+	// fake home), and the caller must pass Filter's program as file descriptor 3.
+	Untrusted bool
 }
 
 // Args returns the bwrap arguments. The root filesystem is a fresh tmpfs with only /usr, /etc and the
@@ -40,6 +43,9 @@ func Args(c Config) []string {
 		"--proc", "/proc",
 		"--dev", "/dev",
 		"--tmpfs", "/tmp",
+	}
+	if c.Untrusted {
+		a = append(a, "--disable-userns", "--seccomp", "3")
 	}
 	if !c.Network {
 		a = append(a, "--unshare-net")

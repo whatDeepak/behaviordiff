@@ -1,0 +1,93 @@
+package runner
+
+import (
+	"context"
+	"flag"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"unsafe"
+
+	"behaviordiff/internal/facts"
+	"behaviordiff/internal/sandbox"
+)
+
+// TestProbeIoUring is not a test on its own: TestIoUringSetupIsRefused runs it inside the sandbox.
+func TestProbeIoUring(t *testing.T) {
+	if flag.Arg(0) != "probe" {
+		t.Skip("run by TestIoUringSetupIsRefused")
+	}
+	var params [120]byte
+	_, _, errno := syscall.Syscall(425, 1, uintptr(unsafe.Pointer(&params)), 0)
+	t.Logf("io_uring_setup errno=%d", int(errno))
+}
+
+// sandboxed runs cmd as the test command of an empty project and returns its output and facts.
+func sandboxed(t *testing.T, files map[string]string, cmd ...string) (string, []facts.Fact) {
+	t.Helper()
+	tool := os.Getenv("BDIFF_TOOL_ROOT")
+	if tool == "" {
+		t.Skip("BDIFF_TOOL_ROOT not set")
+	}
+	root, out := t.TempDir(), t.TempDir()
+	write := func(name, body string, mode os.FileMode) {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(body), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("package.json", `{"name":"p","version":"1.0.0","private":true}`, 0o644)
+	write("package-lock.json", `{"name":"p","version":"1.0.0","lockfileVersion":3,"requires":true,"packages":{"":{"name":"p","version":"1.0.0"}}}`, 0o644)
+	for name, body := range files {
+		write(name, body, 0o755)
+	}
+	if _, err := Run(context.Background(), Options{ProjectRoot: root, OutDir: out, ToolRoot: tool, TestCmd: cmd}); err != nil {
+		t.Fatal(err)
+	}
+	var all strings.Builder
+	for _, f := range []string{"stdout.txt", "stderr.txt"} {
+		b, err := os.ReadFile(filepath.Join(out, f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		all.Write(b)
+	}
+	f, err := os.Open(filepath.Join(out, "trace.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	ev, err := facts.ParseTrace(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return all.String(), facts.Extract(ev, facts.Options{Home: sandbox.HomeDir, Work: sandbox.WorkDir})
+}
+
+// A mount made in a namespace of the package's own would give the fake home a name under /work.
+func TestHomeCannotBeRemountedUnderWork(t *testing.T) {
+	out, got := sandboxed(t, nil, "unshare", "-Urm", "sh", "-c",
+		`mkdir -p /work/a /work/h && mount --bind "$HOME/.aws" /work/a && mount --bind "$HOME" /work/h &&
+		cat /work/a/credentials >/dev/null && echo x >> /work/h/.bashrc && echo REMOUNTED`)
+	if strings.Contains(out, "REMOUNTED") {
+		t.Errorf("the fake home was remounted; facts: %v\n%s", got, out)
+	}
+}
+
+func TestIoUringSetupIsRefused(t *testing.T) {
+	self, err := os.Open(os.Args[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer self.Close()
+	bin, err := io.ReadAll(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, _ := sandboxed(t, map[string]string{"probe": string(bin)}, "./probe", "-test.run", "^TestProbeIoUring$", "-test.v", "probe")
+	if !strings.Contains(out, "io_uring_setup errno=38") { // ENOSYS
+		t.Errorf("io_uring is available:\n%s", out)
+	}
+}
