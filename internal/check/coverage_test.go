@@ -2,6 +2,7 @@ package check
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -73,7 +74,7 @@ func TestCoverageVerdicts(t *testing.T) {
 				t.Errorf("%s: report lacks %q:\n%s", c.name, s, md)
 			}
 		}
-		if strings.Contains(md, "Runs that failed") {
+		if strings.Contains(md, "could not be fully checked") {
 			t.Errorf("%s: report claims runs failed", c.name)
 		}
 	}
@@ -122,5 +123,28 @@ func TestCoverageComparesWhatNpmReads(t *testing.T) {
 	v1 := `{"lockfileVersion":1,"packages":{"":{}` + a + `}}`
 	if rep, md := covered(t, "", v1, v1); rep.ExitCode() != ExitInconclusive {
 		t.Errorf("lockfileVersion 1: exit %d:\n%s", rep.ExitCode(), md)
+	}
+}
+
+func TestAnUnresolvedPathIsInconclusive(t *testing.T) {
+	o, _ := setup(t, 0)
+	inner := o.run
+	o.run = func(ctx context.Context, ro runner.Options) (runner.Meta, error) {
+		m, err := inner(ctx, ro)
+		f, ferr := os.OpenFile(filepath.Join(ro.OutDir, "trace.txt"), os.O_APPEND|os.O_WRONLY, 0o644)
+		if ferr != nil {
+			t.Fatal(ferr)
+		}
+		defer f.Close()
+		f.WriteString(`1 unlink(".bashrc") = 0` + "\n")
+		return m, err
+	}
+	rep, err := Run(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	md := Markdown(rep)
+	if !rep.Inconclusive || !strings.Contains(md, "could not be resolved") || strings.Contains(md, "test run succeeded") {
+		t.Errorf("exit %d:\n%s", rep.ExitCode(), md)
 	}
 }

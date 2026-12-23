@@ -30,6 +30,8 @@ func (f Fact) String() string { return f.Type + " " + f.Value }
 type Options struct {
 	Home string // fake HOME as seen inside the sandbox
 	Work string // workspace as seen inside the sandbox
+	// Unresolved, if set, is told of each relative path that could not be placed, which no fact covers.
+	Unresolved func(call, path string)
 }
 
 var (
@@ -145,6 +147,16 @@ func Extract(events []Event, o Options) []Fact {
 		return ip + ":" + port, true
 	}
 
+	// resolve places a path argument. One that cannot be placed could be anything, so it is reported
+	// rather than dropped, unless the call failed before it could touch a file.
+	resolve := func(e Event, a pathArg) (string, bool) {
+		p, ok := cwd.resolve(e.PID, a)
+		if !ok && armed && a.path != "" && o.Unresolved != nil && e.Errno != "EBADF" && e.Errno != "ENOTDIR" && e.Errno != "EFAULT" {
+			o.Unresolved(e.Call, a.path)
+		}
+		return p, ok
+	}
+
 	for _, e := range events {
 		cwd.follow(e)
 		switch e.Call {
@@ -159,7 +171,7 @@ func Extract(events []Event, o Options) []Fact {
 			armed = true
 			name := q[0]
 			if e.Call == "execveat" { // the path may be relative to, or be, the descriptor
-				if p, ok := cwd.resolve(e.PID, pathArgs(e.Args)[0]); ok {
+				if p, ok := resolve(e, pathArgs(e.Args)[0]); ok {
 					name = p
 				}
 			}
@@ -188,7 +200,7 @@ func Extract(events []Event, o Options) []Fact {
 			if len(a) == 0 {
 				continue
 			}
-			p, ok := cwd.resolve(e.PID, a[0])
+			p, ok := resolve(e, a[0])
 			if !ok {
 				continue
 			}
@@ -201,14 +213,14 @@ func Extract(events []Event, o Options) []Fact {
 			}
 		case "rename", "renameat", "renameat2", "link", "linkat":
 			for _, a := range pathArgs(e.Args) {
-				if p, ok := cwd.resolve(e.PID, a); ok {
+				if p, ok := resolve(e, a); ok {
 					write(p)
 				}
 			}
 		case "symlink", "symlinkat":
 			if a := pathArgs(e.Args); len(a) == 2 { // target, link
 				target := pathArg{path: a[0].path}
-				if p, ok := cwd.resolve(e.PID, a[1]); ok {
+				if p, ok := resolve(e, a[1]); ok {
 					write(p)
 					target.dir = path.Dir(p) // a relative target is relative to the link, not to the caller
 				}
@@ -218,7 +230,7 @@ func Extract(events []Event, o Options) []Fact {
 			}
 		case "unlink", "unlinkat", "truncate":
 			if a := pathArgs(e.Args); len(a) > 0 {
-				if p, ok := cwd.resolve(e.PID, a[0]); ok {
+				if p, ok := resolve(e, a[0]); ok {
 					write(p)
 				}
 			}

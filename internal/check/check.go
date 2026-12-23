@@ -80,13 +80,29 @@ func loadRun(dir string) (fs []facts.Fact, ev []facts.Event, reason string, err 
 	if b, err := os.ReadFile(filepath.Join(dir, "meta.json")); err == nil {
 		var m runner.Meta
 		if json.Unmarshal(b, &m) == nil && (m.ExitCode != 0 || m.TimedOut) {
-			reason = fmt.Sprintf("%s: test exit %d, timed_out=%v", dir, m.ExitCode, m.TimedOut)
+			reason = fmt.Sprintf("test exit %d, timed_out=%v", m.ExitCode, m.TimedOut)
 		}
 	}
-	if reason == "" && facts.Ambiguous(ev) {
-		reason = fmt.Sprintf("%s: the trace does not show which process started which", dir)
+	unresolved, first := 0, ""
+	fs = facts.Extract(ev, facts.Options{Home: sandbox.HomeDir, Work: sandbox.WorkDir, Unresolved: func(call, path string) {
+		if unresolved++; unresolved == 1 {
+			first = fmt.Sprintf("%s %q", call, path)
+		}
+	}})
+	var why []string
+	if reason != "" {
+		why = append(why, reason)
 	}
-	return facts.Extract(ev, facts.Options{Home: sandbox.HomeDir, Work: sandbox.WorkDir}), ev, reason, nil
+	if facts.Ambiguous(ev) {
+		why = append(why, "the trace does not show which process started which")
+	}
+	if unresolved > 0 {
+		why = append(why, fmt.Sprintf("%d relative path(s) could not be resolved, first: %s", unresolved, first))
+	}
+	if len(why) > 0 {
+		reason = dir + ": " + strings.Join(why, "; ")
+	}
+	return fs, ev, reason, nil
 }
 
 // noSymlinks refuses a path reached through any symlink. In CI a pull request can plant one anywhere

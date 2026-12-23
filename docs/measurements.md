@@ -288,3 +288,23 @@ No project reported an added behavior.
 - **The sample leans to dev dependencies.** Only winston's change had a non-dev entry.
 - **Random names cannot be flagged.** koa (`bench-test-XXXXXX` directories) and axios (a vitest token file) had facts that differ on every run. With those names replaced, old and new sets were identical. A real added behavior with a random part in its name would be listed as unstable and not flagged.
 - Why winston and nodemailer fail or hang is not confirmed. Tracing overhead and the offline sandbox are the suspects.
+
+## Trial re-run after the tracing changes (2026-12-23)
+
+Build `d211279` (`fix/unresolved-paths`), the same lockfile changes as above, 2 runs per side, one at a time. The question was how often the new checks mark ordinary test runs: "which process started which" (ambiguous) and "relative path could not be resolved" (unresolved). Rule fixed before the runs: stop if more than one of the eight projects is marked for either.
+
+| Project | Ambiguous or unresolved | Changed packages opened | Result | Time |
+| --- | --- | --- | --- | --- |
+| koa | 0 of 4 runs | 3 of 8 | nothing added | 265 s |
+| yargs | 0 of 4 | none to open (removals only) | nothing added | 168 s |
+| commander.js | 0 of 4 | 0 of 28 | inconclusive: not exercised | 90 s |
+| mocha | 0 of 4 | 0 of 1 | inconclusive: not exercised | 181 s |
+| hexo | 0 of 4 | 0 of 1 | inconclusive: not exercised | 265 s |
+| stylelint | 0 of 4 | 0 of 2 | inconclusive: not exercised | 718 s |
+| winston | 0 of 4 | 1 of 1 | inconclusive: tests fail in all 4 runs | 388 s |
+| axios | 0 of 4 | 4 of 23 | inconclusive: tests fail in all 4 runs | 460 s |
+
+None of the 32 runs was marked, and nothing added was reported. Two runs per side is too few to read the results as verdicts on the projects. nodemailer and Leaflet were not run, for the same reasons as before.
+
+### Known gap, not tested
+File and network operations made through `io_uring` are not system calls that strace records, and the sandbox does not block `io_uring`. A package with native code could write or connect that way without any fact being recorded.

@@ -97,7 +97,7 @@ func Markdown(r Report) string {
 	case len(r.Added) > 0:
 		fmt.Fprintf(&b, "**The new lockfile added %d behavior(s).**\n", len(r.Added))
 	case len(r.Reasons) > 0:
-		b.WriteString("**Inconclusive.** Nothing added was found, but not every test run succeeded, so this is not a clean result.\n")
+		b.WriteString("**Inconclusive.** Nothing added was found, but not every run could be fully checked, so this is not a clean result.\n")
 	case r.Coverage.Unknown:
 		b.WriteString("**Inconclusive.** Could not tell which packages changed (a lockfile is not version 2 or 3 with a `packages` map), so this is not a clean result.\n")
 	case r.Inconclusive:
@@ -108,7 +108,7 @@ func Markdown(r Report) string {
 	coverage(&b, r.Coverage)
 	list(&b, "Added: in every new run, in no old run", r.Added)
 	if len(r.Reasons) > 0 {
-		fmt.Fprintf(&b, "\n### Runs that failed or timed out (%d)\n\n", len(r.Reasons))
+		fmt.Fprintf(&b, "\n### Runs that could not be fully checked (%d)\n\n", len(r.Reasons))
 		for i, s := range r.Reasons {
 			if i == maxReasons {
 				fmt.Fprintf(&b, "    ...and %d more, see report.json\n", len(r.Reasons)-maxReasons)
