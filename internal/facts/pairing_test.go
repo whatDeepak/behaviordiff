@@ -76,3 +76,37 @@ func TestAmbiguousPairingIsReported(t *testing.T) {
 		})
 	}
 }
+
+// That strace named a pid says nothing about a later process that reuses the number.
+func TestNamingEndsWhenThePidExits(t *testing.T) {
+	got := extract(t, `100 chdir("/home/sandbox") = 0
+200 chdir("/work") = 0
+200 vfork( <unfinished ...>
+300 getpid() = 3
+200 <... vfork resumed>) = 3 /* 300 in strace's PID NS */
+300 +++ exited with 0 +++
+100 vfork( <unfinished ...>
+300 unlink(".bashrc") = 0
+300 +++ exited with 0 +++
+100 <... vfork resumed>) = 4
+`)
+	if !has(got, PersistenceWrite, "$HOME/.bashrc") {
+		t.Errorf("missing the write to $HOME/.bashrc: %v", got)
+	}
+}
+
+// A child can be gone before its parent's call returns and still be named by it.
+func TestANamedChildThatAlreadyExitedIsNotGuessed(t *testing.T) {
+	ev, err := ParseTrace(strings.NewReader(`100 vfork( <unfinished ...>
+200 vfork( <unfinished ...>
+300 +++ exited with 0 +++
+200 <... vfork resumed>) = 5 /* 300 in strace's PID NS */
+100 <... vfork resumed>) = 4
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if Ambiguous(ev) {
+		t.Error("the child was named, nothing is ambiguous")
+	}
+}
