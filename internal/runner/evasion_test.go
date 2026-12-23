@@ -26,8 +26,13 @@ func TestProbeIoUring(t *testing.T) {
 	t.Logf("io_uring_setup errno=%d", int(errno))
 }
 
-// sandboxed runs cmd as the test command of an empty project and returns its output and facts.
-func sandboxed(t *testing.T, files map[string]string, cmd ...string) (string, []facts.Fact) {
+func sandboxed(t *testing.T, unresolved func(call, path string), cmd ...string) (string, []facts.Fact) {
+	t.Helper()
+	return sandboxedFiles(t, nil, unresolved, cmd...)
+}
+
+// sandboxedFiles runs cmd as the test command of an empty project and returns its output and facts.
+func sandboxedFiles(t *testing.T, files map[string]string, unresolved func(call, path string), cmd ...string) (string, []facts.Fact) {
 	t.Helper()
 	tool := os.Getenv("BDIFF_TOOL_ROOT")
 	if tool == "" {
@@ -64,7 +69,7 @@ func sandboxed(t *testing.T, files map[string]string, cmd ...string) (string, []
 	if err != nil {
 		t.Fatal(err)
 	}
-	return all.String(), facts.Extract(ev, facts.Options{Home: sandbox.HomeDir, Work: sandbox.WorkDir})
+	return all.String(), facts.Extract(ev, facts.Options{Home: sandbox.HomeDir, Work: sandbox.WorkDir, Unresolved: unresolved})
 }
 
 // A mount made in a namespace of the package's own would give the fake home a name under /work.
@@ -87,7 +92,7 @@ func TestIoUringSetupIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, _ := sandboxed(t, map[string]string{"probe": string(bin)}, "./probe", "-test.run", "^TestProbeIoUring$", "-test.v", "probe")
+	out, _ := sandboxedFiles(t, map[string]string{"probe": string(bin)}, nil, "./probe", "-test.run", "^TestProbeIoUring$", "-test.v", "probe")
 	if !strings.Contains(out, "io_uring_setup errno=38") { // ENOSYS
 		t.Errorf("io_uring is available:\n%s", out)
 	}
@@ -129,5 +134,27 @@ print("REFUSED", ctypes.get_errno()) if pid < 0 else print("STARTED")
 `)
 	if !strings.Contains(out, "REFUSED 1") { // EPERM
 		t.Errorf("an untraced child started:\n%s", out)
+	}
+}
+
+// Writing to .bashrc by a name the trace cannot place must at least be reported as unplaced.
+func TestRenameOntoHomeByAnotherNameIsNotSilent(t *testing.T) {
+	for name, script := range map[string]string{
+		"descriptor":   `exec 3<"$HOME" && mv "$HOME/x" /proc/self/fd/3/.bashrc`,
+		"link to proc": `ln -s /proc /work/p && mv "$HOME/x" "/work/p/self/root$HOME/.bashrc"`,
+		"chained link": `ln -s /tmp /work/t && ln -s t/.. /work/r && mv "$HOME/x" "/work/r$HOME/.bashrc"`,
+		"chdir":        `exec 3<"$HOME" && cd /proc/self/fd/3 && mv "$HOME/x" .bashrc`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			var unplaced []string
+			out, got := sandboxed(t, func(_, path string) { unplaced = append(unplaced, path) },
+				"sh", "-c", `echo x > "$HOME/x" && `+script+" && echo DONE")
+			if !strings.Contains(out, "DONE") {
+				t.Fatalf("the command did not run:\n%s", out)
+			}
+			if len(unplaced) == 0 && !slices.Contains(got, facts.Fact{Type: facts.PersistenceWrite, Value: "$HOME/.bashrc"}) {
+				t.Errorf("silent: %v", got)
+			}
+		})
 	}
 }

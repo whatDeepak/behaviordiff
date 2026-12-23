@@ -30,7 +30,7 @@ func (f Fact) String() string { return f.Type + " " + f.Value }
 type Options struct {
 	Home string // fake HOME as seen inside the sandbox
 	Work string // workspace as seen inside the sandbox
-	// Unresolved, if set, is told of each relative path that could not be placed, which no fact covers.
+	// Unresolved, if set, is told of each path that could not be placed, which no fact may cover.
 	Unresolved func(call, path string)
 }
 
@@ -157,6 +157,27 @@ func Extract(events []Event, o Options) []Fact {
 		return p, ok
 	}
 
+	// links holds the symlinks made during the run. A call that opens nothing shows only the path it
+	// was given, so one that goes through such a link, or through another descriptor's name under
+	// /proc, could have touched any file.
+	links := map[string]bool{}
+	through := func(e Event, p string) {
+		detour := fdRe.MatchString(p)
+		for d := path.Dir(p); !detour && d != "/" && d != "."; d = path.Dir(d) {
+			detour = links[d]
+		}
+		if detour && armed && o.Unresolved != nil && e.Errno != "EBADF" && e.Errno != "ENOTDIR" && e.Errno != "EFAULT" {
+			o.Unresolved(e.Call, p)
+		}
+	}
+	place := func(e Event, a pathArg) (string, bool) {
+		p, ok := resolve(e, a)
+		if ok {
+			through(e, p)
+		}
+		return p, ok
+	}
+
 	for _, e := range events {
 		cwd.follow(e)
 		switch e.Call {
@@ -205,6 +226,9 @@ func Extract(events []Event, o Options) []Fact {
 			if ok {
 				reached = append(reached, p)
 			}
+			if ok && !strings.HasPrefix(e.RetPath, "/") {
+				through(e, p) // a failed open shows no file, only the path asked for
+			}
 			if strings.HasPrefix(e.RetPath, "/") && !(ok && ownOutput(p, e.RetPath)) {
 				reached = append(reached, e.RetPath)
 			}
@@ -219,16 +243,32 @@ func Extract(events []Event, o Options) []Fact {
 				}
 			}
 		case "rename", "renameat", "renameat2", "link", "linkat":
+			var named []string
 			for _, a := range pathArgs(e.Args) {
-				if p, ok := resolve(e, a); ok {
+				if p, ok := place(e, a); ok {
 					write(p)
+					named = append(named, p)
+				}
+			}
+			if e.Errno == "" && len(named) == 2 { // links move with what is renamed
+				var moved []string
+				for l := range links {
+					if rest, ok := strings.CutPrefix(l, named[0]); ok && (rest == "" || rest[0] == '/') {
+						moved = append(moved, named[1]+rest)
+					}
+				}
+				for _, l := range moved {
+					links[l] = true
 				}
 			}
 		case "symlink", "symlinkat":
 			if a := pathArgs(e.Args); len(a) == 2 { // target, link
 				target := pathArg{path: a[0].path}
-				if p, ok := resolve(e, a[1]); ok {
+				if p, ok := place(e, a[1]); ok {
 					write(p)
+					if e.Errno == "" {
+						links[p] = true
+					}
 					target.dir = path.Dir(p) // a relative target is relative to the link, not to the caller
 				}
 				if p, ok := cwd.resolve(e.PID, target); ok {
@@ -237,7 +277,7 @@ func Extract(events []Event, o Options) []Fact {
 			}
 		case "unlink", "unlinkat", "truncate":
 			if a := pathArgs(e.Args); len(a) > 0 {
-				if p, ok := resolve(e, a[0]); ok {
+				if p, ok := place(e, a[0]); ok {
 					write(p)
 				}
 			}
@@ -255,6 +295,9 @@ func Extract(events []Event, o Options) []Fact {
 	})
 	return out
 }
+
+// fdRe matches a path that goes on from what another descriptor or process has open.
+var fdRe = regexp.MustCompile(`^(/dev/fd/\d+|/proc/(self|thread-self|\d+)(/task/\d+)?/(fd/\d+|cwd))/`)
 
 var streamRe = regexp.MustCompile(`^(/dev/(stdin|stdout|stderr|fd/\d+)|/proc/[^/]+(/task/\d+)?/fd/\d+)$`)
 

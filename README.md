@@ -29,7 +29,7 @@ During the test run, `io_uring` is unavailable (work done through it would not b
 ### What it can't promise
 
 - Only what `strace` records is seen.
-- Deleting or renaming a file through a symlink is not followed to the file's real name. Creating such a link into the home folder or out of the project is itself reported.
+- Deleting or renaming through a symlink made during the run, or through another descriptor's path under `/proc`, is not followed to the file's real name. Such a run is reported as inconclusive.
 - There may be ways around the trace that nobody has found yet. A clean result is not proof that a package is safe.
 
 The prefetch refuses git dependencies (`--allow-git=none`, so npm 11.10 or later is required), runs inside bubblewrap (network on, only the run's workspace, npm cache and tool root visible), ignores the project's `.npmrc` (private registries do not work), and refuses a symlinked lockfile, `package.json` or `--subdir`. `file:` dependencies outside the project do not install. A lockfile can still name any URL, which the prefetch will request.

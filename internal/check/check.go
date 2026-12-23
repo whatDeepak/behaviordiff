@@ -97,7 +97,7 @@ func loadRun(dir string) (fs []facts.Fact, ev []facts.Event, reason string, err 
 		why = append(why, "the trace does not show which process started which")
 	}
 	if unresolved > 0 {
-		why = append(why, fmt.Sprintf("%d relative path(s) could not be resolved, first: %s", unresolved, first))
+		why = append(why, fmt.Sprintf("%d path(s) could not be resolved, first: %s", unresolved, first))
 	}
 	if len(why) > 0 {
 		reason = dir + ": " + strings.Join(why, "; ")
