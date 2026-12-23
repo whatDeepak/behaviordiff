@@ -12,11 +12,12 @@ import (
 
 // Event is one completed system call from the trace.
 type Event struct {
-	PID   int
-	Call  string
-	Args  string
-	Ret   string
-	Errno string
+	PID     int
+	Call    string
+	Args    string
+	Ret     string
+	RetPath string // the file a returned descriptor refers to, as -y prints it
+	Errno   string
 	// Guessed marks a process creation whose child was paired by order of appearance.
 	Guessed bool
 }
@@ -44,7 +45,7 @@ var (
 	resumedRe    = regexp.MustCompile(`^(\d+)\s+<\.\.\. [a-z_0-9]+ resumed>(.*)$`)
 	// retPathRe matches the path strace -y appends to a returned descriptor. A directory name in it can
 	// look like the end of the call, so it is cut off before lineRe runs.
-	retPathRe = regexp.MustCompile(`(\)\s+=\s+\d+)<[^<>]*>(?:\(deleted\))?$`)
+	retPathRe = regexp.MustCompile(`(\)\s+=\s+\d+)<([^<>]*)>(?:\(deleted\))?$`)
 )
 
 // ParseTrace reads strace -f output and joins "<unfinished ...>" and "<... resumed>" halves.
@@ -136,6 +137,9 @@ func ParseTrace(r io.Reader) ([]Event, error) {
 		}
 		pid, _ := strconv.Atoi(m[1])
 		e := Event{PID: pid, Call: m[2], Args: m[3], Ret: m[4], Errno: m[6]}
+		if r := retPathRe.FindStringSubmatch(line); r != nil {
+			e.RetPath = unescape(r[2])
+		}
 		if m[5] != "" { // the call returned a pid as seen inside the sandbox; lines carry this one
 			e.Ret = m[5]
 			if forkRe.MatchString(line) { // this child has a parent

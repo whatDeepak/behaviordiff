@@ -31,3 +31,7 @@ jobs:
         run: |
           echo "exit code $CODE"
           test "$CODE" = 1
+      - name: Test, including the sandboxed tests
+        env:
+          BDIFF_TOOL_ROOT: ${{ runner.temp }}/bd-tool
+        run: go test -count=1 ./...

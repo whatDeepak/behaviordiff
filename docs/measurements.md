@@ -306,7 +306,7 @@ Build `d211279` (`fix/unresolved-paths`), the same lockfile changes as above, 2 
 
 None of the 32 runs was marked, and nothing added was reported. Two runs per side is too few to read the results as verdicts on the projects. nodemailer and Leaflet were not run, for the same reasons as before.
 
-### Ways around the trace (checked 2026-12-23)
+### Ways around the trace (checked 2026-12-23 and 2026-12-24)
 
 Tried inside the sandbox with test code of our own.
 
@@ -314,8 +314,8 @@ Tried inside the sandbox with test code of our own.
 | --- | --- | --- |
 | Mount the fake home under `/work` in a nested user namespace | no | blocked |
 | `io_uring` (`io_uring_setup` succeeded; a hidden file operation itself was not shown) | no | blocked |
-| Read and write the fake home through `/proc/self/root/...` | no | **open** |
-| A child started with `CLONE_UNTRACED` | no | **open** |
-| A symlink to the fake home under `/work` | only the link's creation | **open** |
+| Read and write the fake home through `/proc/self/root/...` | no | recorded |
+| A child started with `CLONE_UNTRACED` | no | refused |
+| A symlink to the fake home under `/work` | only the link's creation | recorded |
 
 Node with `UV_USE_IO_URING=1` still wrote through ordinary calls. koa and axios gave the same results and verdicts with the two blocks in place (2 runs per side; axios fails 3 or 4 tests in every run, with or without them).

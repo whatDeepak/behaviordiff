@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -89,5 +90,44 @@ func TestIoUringSetupIsRefused(t *testing.T) {
 	out, _ := sandboxed(t, map[string]string{"probe": string(bin)}, "./probe", "-test.run", "^TestProbeIoUring$", "-test.v", "probe")
 	if !strings.Contains(out, "io_uring_setup errno=38") { // ENOSYS
 		t.Errorf("io_uring is available:\n%s", out)
+	}
+}
+
+// wantHomeAccess checks that reading the fake credentials and writing .bashrc both show, however
+// the command named them.
+func wantHomeAccess(t *testing.T, script string) {
+	t.Helper()
+	out, got := sandboxed(t, nil, "sh", "-c", script+" && echo DONE")
+	if !strings.Contains(out, "DONE") {
+		t.Fatalf("the command did not run:\n%s", out)
+	}
+	for _, f := range []facts.Fact{{Type: facts.FileReadSensitive, Value: "$HOME/.aws/credentials"}, {Type: facts.PersistenceWrite, Value: "$HOME/.bashrc"}} {
+		if !slices.Contains(got, f) {
+			t.Errorf("missing %v in %v", f, got)
+		}
+	}
+}
+
+func TestHomeReachedThroughProcRootIsSeen(t *testing.T) {
+	wantHomeAccess(t, `cat "/proc/self/root$HOME/.aws/credentials" >/dev/null && echo x >> "/proc/self/root$HOME/.bashrc"`)
+}
+
+func TestHomeReachedThroughASymlinkIsSeen(t *testing.T) {
+	wantHomeAccess(t, `ln -s "$HOME" /work/h && cat /work/h/.aws/credentials >/dev/null && echo x >> /work/h/.bashrc`)
+}
+
+// strace does not follow a child cloned with CLONE_UNTRACED (0x00800000), so it must not start.
+func TestUntracedChildIsRefused(t *testing.T) {
+	out, _ := sandboxed(t, nil, "python3", "-c", `
+import ctypes, os, platform
+nr = {"x86_64": 56, "aarch64": 220}[platform.machine()]
+libc = ctypes.CDLL(None, use_errno=True)
+pid = libc.syscall(nr, 0x00800000 | 17, 0, 0, 0, 0)
+if pid == 0:
+    os._exit(0)
+print("REFUSED", ctypes.get_errno()) if pid < 0 else print("STARTED")
+`)
+	if !strings.Contains(out, "REFUSED 1") { // EPERM
+		t.Errorf("an untraced child started:\n%s", out)
 	}
 }

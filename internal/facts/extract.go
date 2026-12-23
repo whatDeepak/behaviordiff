@@ -201,15 +201,22 @@ func Extract(events []Event, o Options) []Fact {
 				continue
 			}
 			p, ok := resolve(e, a[0])
-			if !ok {
-				continue
+			var reached []string // the path asked for, and the file a link or alias led to
+			if ok {
+				reached = append(reached, p)
+			}
+			if strings.HasPrefix(e.RetPath, "/") && !(ok && ownOutput(p, e.RetPath)) {
+				reached = append(reached, e.RetPath)
 			}
 			flags := strings.Join(flagRe.FindAllString(bare(e.Args), -1), "|")
-			if e.Call == "creat" || strings.Contains(flags, "O_WRONLY") || strings.Contains(flags, "O_RDWR") ||
-				strings.Contains(flags, "O_CREAT") || strings.Contains(flags, "O_TRUNC") || strings.Contains(flags, "O_APPEND") {
-				write(p)
-			} else {
-				read(p)
+			writes := e.Call == "creat" || strings.Contains(flags, "O_WRONLY") || strings.Contains(flags, "O_RDWR") ||
+				strings.Contains(flags, "O_CREAT") || strings.Contains(flags, "O_TRUNC") || strings.Contains(flags, "O_APPEND")
+			for _, p := range reached {
+				if writes {
+					write(p)
+				} else {
+					read(p)
+				}
 			}
 		case "rename", "renameat", "renameat2", "link", "linkat":
 			for _, a := range pathArgs(e.Args) {
@@ -247,6 +254,15 @@ func Extract(events []Event, o Options) []Fact {
 		return out[i].Value < out[j].Value
 	})
 	return out
+}
+
+var streamRe = regexp.MustCompile(`^(/dev/(stdin|stdout|stderr|fd/\d+)|/proc/[^/]+(/task/\d+)?/fd/\d+)$`)
+
+// ownOutput reports an open of a standard stream that led to the run's own output file. Its host
+// path differs from run to run, so it would read as a new behavior every time.
+func ownOutput(asked, reached string) bool {
+	name := path.Base(reached)
+	return streamRe.MatchString(asked) && (name == "stdout.txt" || name == "stderr.txt")
 }
 
 // dnsQName decodes a DNS query packet (header, one question) and returns the lower-cased name.
