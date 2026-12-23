@@ -125,6 +125,15 @@ func TestPairingTakesOnlyNewProcesses(t *testing.T) {
 200 <... vfork resumed>) = 4
 101 unlink(".bashrc") = 0
 `},
+		{"child named before the pending call started", `100 chdir("/home/sandbox") = 0
+200 chdir("/work") = 0
+100 fork() = 3 /* 101 in strace's PID NS */
+200 vfork( <unfinished ...>
+101 getpid() = 3
+300 +++ exited with 0 +++
+200 <... vfork resumed>) = 4
+101 unlink(".bashrc") = 0
+`},
 		{"child seen before its own fork returns", `100 chdir("/home/sandbox") = 0
 200 chdir("/work") = 0
 200 vfork( <unfinished ...>
