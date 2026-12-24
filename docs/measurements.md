@@ -368,3 +368,22 @@ atk-trigglock).
 Found while reading the traces: atk-shaiworm's DNS lookup is in the trace (a `sendto` to
 127.0.0.1:53) but no `dns_query` was reported. `dns.resolve` lookups are missed; only the file reads
 and write flagged that fixture.
+
+## One failing install script no longer hides the others (2026-12-24, code of `c4d157d`)
+
+All 6 malicious fixtures flagged; same lockfile: nothing added. The 7 updates whose install scripts
+failed, with `check`, 5 runs per side:
+
+| Bump | Result |
+| --- | --- |
+| b05 (sinon) | clean; `puppeteer` postinstall warned |
+| b02, b04 (sinon) | inconclusive: the tests never load the changed package |
+| b01 (sinon) | inconclusive: a test failed on the old side |
+| b16, b18 (cookie) | inconclusive: the failing `top-sites` script ran changed code (`undici`, `lodash`) |
+| b17 (cookie) | same, and **12 facts flagged falsely** |
+
+b17's false flag is in `check` itself, on `main` too: the old side's `package.json` is rewritten with
+different formatting, the project's test command checks formatting, so only the old side stops early.
+The earlier 20-bump runs used `delta` on whole trees and could not show it. Not fixed here.
+
+The 8 trial projects, 2 runs per side: nothing added, every verdict as before.
