@@ -3,6 +3,7 @@
 package check
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -221,7 +222,8 @@ var dependencyFields = []string{"dependencies", "devDependencies", "optionalDepe
 	"peerDependenciesMeta", "bundleDependencies", "bundledDependencies", "overrides", "workspaces"}
 
 // baseManifest returns the package.json for the old side: the head's, so that both sides run the same
-// scripts and config, with the dependencies of the base.
+// scripts and config, with the dependencies of the base. The head file is edited in place rather than
+// written out again, because a project's own tests may check its formatting and key order.
 func baseManifest(base, head []byte) ([]byte, error) {
 	var b, h map[string]json.RawMessage
 	if err := json.Unmarshal(base, &b); err != nil {
@@ -230,13 +232,58 @@ func baseManifest(base, head []byte) ([]byte, error) {
 	if err := json.Unmarshal(head, &h); err != nil {
 		return nil, fmt.Errorf("head package.json: %w", err)
 	}
+
+	d := json.NewDecoder(bytes.NewReader(head))
+	if t, err := d.Token(); err != nil || t != json.Delim('{') {
+		return nil, fmt.Errorf("head package.json: not an object")
+	}
+	start := int(d.InputOffset())
+	end, lead := start, "\n  "
+	var members []string
+	for d.More() {
+		t, err := d.Token()
+		if err != nil {
+			return nil, fmt.Errorf("head package.json: %w", err)
+		}
+		var v json.RawMessage
+		if err := d.Decode(&v); err != nil {
+			return nil, fmt.Errorf("head package.json: %w", err)
+		}
+		name, _ := t.(string)
+		next := int(d.InputOffset())
+		// What is between the last value and this one: a comma, space, the key and the value.
+		text := head[end:next]
+		keyAt := bytes.IndexByte(text, '"')
+		lead = string(text[:keyAt]) // the comma, if any, goes back in when the members are joined
+		if i := strings.IndexByte(lead, ','); i >= 0 {
+			lead = lead[i+1:]
+		}
+		member := string(text[keyAt : len(text)-len(v)])
+		end = next
+		if slices.Contains(dependencyFields, name) {
+			bv, ok := b[name]
+			if !ok {
+				continue
+			}
+			v = bv
+		}
+		members = append(members, lead+member+string(v))
+	}
 	for _, f := range dependencyFields {
-		delete(h, f)
 		if v, ok := b[f]; ok {
-			h[f] = v
+			if _, inHead := h[f]; !inHead {
+				key, err := json.Marshal(f)
+				if err != nil {
+					return nil, err
+				}
+				members = append(members, lead+string(key)+": "+string(v))
+			}
 		}
 	}
-	return json.MarshalIndent(h, "", "  ")
+
+	out := append([]byte{}, head[:start]...)
+	out = append(out, strings.Join(members, ",")...)
+	return append(out, head[end:]...), nil
 }
 
 // sameTests points the old side at a package.json that runs the head's tests.

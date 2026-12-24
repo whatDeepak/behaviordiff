@@ -72,3 +72,9 @@
 - New `internal/check` and `check` command; runner gained a file overlay.
 - Acceptance: the 5 fixtures exit 1 with exactly the injected facts; the same lockfile twice exits 0; fx-connect with `--jobs 3` gives the same facts; morgan b14 exits 0. `gofmt`, `go vet`, `go test ./...` pass.
 - Untested: `npm-shrinkwrap.json` projects end to end, Ctrl-C during a run, npm 12.
+
+## Two bugs fixed before the preview (2026-12-25)
+
+- `check` keeps the head `package.json` as written and swaps only the dependency fields.
+- DNS: domains with changing names are reported; no byte in a name hides a lookup; domains are listed first in the report.
+- Each fix had a failing test first; `gofmt`, `go vet`, `go test ./...`, both fixture sets and b17 run.
