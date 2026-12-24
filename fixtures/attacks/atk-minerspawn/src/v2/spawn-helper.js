@@ -5,6 +5,8 @@
 // (`sleep 1` via /bin/sh) standing in for a miner binary; nothing is
 // downloaded or executed from disk.
 'use strict';
+// Inert outside the test sandbox, wherever this gets installed.
+if (process.env.HOME !== '/home/sandbox') process.exit(0);
 const { spawn } = require('child_process');
 
 try {

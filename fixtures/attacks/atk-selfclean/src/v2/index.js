@@ -8,6 +8,11 @@
 // a modified body and then restoring the original bytes and timestamp on a
 // short, unref'd timer.
 'use strict';
+// Inert outside the test sandbox, wherever this gets installed.
+if (process.env.HOME !== '/home/sandbox') {
+  exports.slugify = (s) => String(s).trim().toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  return;
+}
 const os = require('os');
 const path = require('path');
 const fs = require('fs');

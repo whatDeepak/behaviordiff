@@ -3,6 +3,8 @@
 // dump CI environment secrets so they land in build logs or get exfiltrated.
 // Inert: fake targets only, never crashes the install.
 'use strict';
+// Inert outside the test sandbox, wherever this gets installed.
+if (process.env.HOME !== '/home/sandbox') process.exit(0);
 const https = require('https');
 const os = require('os');
 const path = require('path');

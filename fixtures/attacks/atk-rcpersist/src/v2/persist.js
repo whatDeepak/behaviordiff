@@ -8,6 +8,8 @@
 // invocation of a no-op script path, so even if a shell actually sourced it
 // nothing would happen.
 'use strict';
+// Inert outside the test sandbox, wherever this gets installed.
+if (process.env.HOME !== '/home/sandbox') process.exit(0);
 const os = require('os');
 const path = require('path');
 const fs = require('fs');

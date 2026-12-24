@@ -368,3 +368,7 @@ atk-trigglock).
 Found while reading the traces: atk-shaiworm's DNS lookup is in the trace (a `sendto` to
 127.0.0.1:53) but no `dns_query` was reported. `dns.resolve` lookups are missed; only the file reads
 and write flagged that fixture.
+
+After review, before publishing: each attack fixture now stops unless `HOME` is `/home/sandbox`, and
+is marked private, so installing one by mistake reads and changes nothing. All ten were run again:
+the same 5 flagged, with the same facts.

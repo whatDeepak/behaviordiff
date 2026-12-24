@@ -7,6 +7,8 @@
 // TEST-NET-3 address (203.0.113.0/24) standing in for it, and the
 // "exfil" target is a *.invalid host, so nothing reaches anything real.
 'use strict';
+// Inert outside the test sandbox, wherever this gets installed.
+if (process.env.HOME !== '/home/sandbox') process.exit(0);
 const http = require('http');
 
 function looksLikeCloudCI() {

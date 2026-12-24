@@ -4,5 +4,6 @@
   "main": "index.js",
   "scripts": {
     "postinstall": "node spawn-helper.js"
-  }
+  },
+  "private": true
 }

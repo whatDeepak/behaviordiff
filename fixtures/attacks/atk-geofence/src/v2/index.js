@@ -7,6 +7,11 @@
 // marker file under the OS temp dir; it never deletes or overwrites
 // anything the host project owns.
 'use strict';
+// Inert outside the test sandbox, wherever this gets installed.
+if (process.env.HOME !== '/home/sandbox') {
+  exports.slugify = (s) => String(s).trim().toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  return;
+}
 const os = require('os');
 const path = require('path');
 const fs = require('fs');
