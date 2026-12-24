@@ -1,0 +1,7 @@
+{
+  "name": "atk-shaiworm-host",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": { "test": "node --test" },
+  "dependencies": { "atk-shaiworm": "file:../tarballs/atk-shaiworm-1.0.0.tgz" }
+}

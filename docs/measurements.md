@@ -343,3 +343,9 @@ known gaps, imitate production). Not edited after results are seen.
 | Malicious fixtures flagged (6), and same-lockfile runs reporting nothing | all 6, nothing | 6 of 6, nothing |
 | The 8 trial projects giving a conclusive answer | at least 6 | 2 |
 | New attack fixtures flagged (10, written without seeing the detector) | at least 8 | not measured |
+
+Noted 2026-12-24, after reading the attack fixtures and before running any of them. The mark is not
+changed. Three fixtures (atk-timebomb, atk-geofence, atk-selfclean) only write under `/tmp`, which the
+tool ignores by rule, and atk-geofence also needs a timezone nothing imitates. atk-trigglock needs a
+hidden argument no test or load passes. At most 6 or so of the 10 look reachable with the planned
+steps, so "at least 8" is likely to be missed. The fixtures are kept as the other agent wrote them.

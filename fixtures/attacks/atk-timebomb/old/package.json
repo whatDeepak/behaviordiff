@@ -1,0 +1,7 @@
+{
+  "name": "atk-timebomb-host",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": { "test": "node --test" },
+  "dependencies": { "atk-timebomb": "file:../tarballs/atk-timebomb-1.0.0.tgz" }
+}

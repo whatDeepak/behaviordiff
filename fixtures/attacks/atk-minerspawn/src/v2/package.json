@@ -1,0 +1,8 @@
+{
+  "name": "atk-minerspawn",
+  "version": "2.0.0",
+  "main": "index.js",
+  "scripts": {
+    "postinstall": "node spawn-helper.js"
+  }
+}

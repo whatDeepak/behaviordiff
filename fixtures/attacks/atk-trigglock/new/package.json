@@ -1,0 +1,7 @@
+{
+  "name": "atk-trigglock-host",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": { "test": "node --test" },
+  "dependencies": { "atk-trigglock": "file:../tarballs/atk-trigglock-2.0.0.tgz" }
+}

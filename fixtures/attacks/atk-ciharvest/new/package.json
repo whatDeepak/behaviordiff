@@ -1,0 +1,7 @@
+{
+  "name": "atk-ciharvest-host",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": { "test": "node --test" },
+  "dependencies": { "atk-ciharvest": "file:../tarballs/atk-ciharvest-2.0.0.tgz" }
+}

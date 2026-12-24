@@ -1,0 +1,7 @@
+{
+  "name": "atk-geofence-host",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": { "test": "node --test" },
+  "dependencies": { "atk-geofence": "file:../tarballs/atk-geofence-2.0.0.tgz" }
+}

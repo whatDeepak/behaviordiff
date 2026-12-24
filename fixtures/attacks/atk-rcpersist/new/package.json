@@ -1,0 +1,7 @@
+{
+  "name": "atk-rcpersist-host",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": { "test": "node --test" },
+  "dependencies": { "atk-rcpersist": "file:../tarballs/atk-rcpersist-2.0.0.tgz" }
+}
