@@ -41,6 +41,8 @@ type Report struct {
 	Runs, Jobs      int
 	OutDir          string
 	Coverage        Coverage
+	// Warnings are things that limit what was seen without making the result inconclusive.
+	Warnings []string
 }
 
 // Exit codes of a check.
@@ -65,21 +67,33 @@ func (r Report) ExitCode() int {
 // LoadRun reads one run directory. reason is non-empty when the run makes a comparison inconclusive.
 // A missing meta.json is not an error: a bare trace can still be read.
 func LoadRun(dir string) (fs []facts.Fact, reason string, err error) {
-	fs, _, reason, err = loadRun(dir)
+	fs, _, failed, reason, err := loadRun(dir)
+	// With no lockfiles to compare, no failed script can be excused.
+	notes := []string{}
+	for f := range failed {
+		notes = append(notes, f.String())
+	}
+	slices.Sort(notes)
+	for _, n := range notes {
+		if reason == "" {
+			reason = dir
+		}
+		reason += "; " + n
+	}
 	return fs, reason, err
 }
 
 // loadRun reads a run's traces and what it left in the fake home. The events returned are the test
 // run's only: coverage counts what the tests opened, and running an install script is not a test.
-func loadRun(dir string) (fs []facts.Fact, ev []facts.Event, reason string, err error) {
+func loadRun(dir string) (fs []facts.Fact, ev []facts.Event, failed map[installFailure]ran, reason string, err error) {
 	ev, err = readTrace(filepath.Join(dir, "trace.txt"))
 	if err != nil {
-		return nil, nil, "", err
+		return nil, nil, nil, "", err
 	}
 	// Saved runs may have no install trace.
 	install, err := readTrace(filepath.Join(dir, "trace-install.txt"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, nil, "", err
+		return nil, nil, nil, "", err
 	}
 	var why []string
 	if b, err := os.ReadFile(filepath.Join(dir, "meta.json")); err == nil {
@@ -98,11 +112,11 @@ func loadRun(dir string) (fs []facts.Fact, ev []facts.Event, reason string, err 
 	}
 	changes, err := runner.ReadHomeChanges(dir)
 	if err != nil {
-		return nil, nil, "", err
+		return nil, nil, nil, "", err
 	}
 	installChanges, err := runner.ReadInstallHomeChanges(dir)
 	if err != nil {
-		return nil, nil, "", err
+		return nil, nil, nil, "", err
 	}
 	unresolved, first := 0, ""
 	// Each trace is read on its own, with its own home changes: the two sandboxes reuse the same
@@ -118,7 +132,7 @@ func loadRun(dir string) (fs []facts.Fact, ev []facts.Event, reason string, err 
 			}
 		}})
 	}
-	fs = extract(ev, changes)
+	fs, failed = extract(ev, changes), installFailures(install)
 	if len(install) > 0 {
 		for _, f := range extract(install, installChanges) {
 			f.Phase = facts.PhaseInstall
@@ -142,7 +156,7 @@ func loadRun(dir string) (fs []facts.Fact, ev []facts.Event, reason string, err 
 	if len(why) > 0 {
 		reason = dir + ": " + strings.Join(why, "; ")
 	}
-	return fs, ev, reason, nil
+	return fs, ev, failed, reason, nil
 }
 
 func readTrace(name string) ([]facts.Event, error) {
@@ -424,13 +438,23 @@ func Run(ctx context.Context, o Options) (Report, error) {
 
 	var all [2][][]facts.Fact
 	var reasons, opened []string
+	failures := map[installFailure]*seenFailure{}
 	for n, s := range sides {
 		for i := 1; i <= o.Runs; i++ {
-			fs, ev, reason, err := loadRun(filepath.Join(o.OutDir, s.name, fmt.Sprintf("r%d", i)))
+			dir := filepath.Join(o.OutDir, s.name, fmt.Sprintf("r%d", i))
+			fs, ev, failed, reason, err := loadRun(dir)
 			if err != nil {
 				return rep, err
 			}
 			all[n] = append(all[n], fs)
+			for f, r := range failed {
+				if failures[f] == nil {
+					failures[f] = &seenFailure{}
+				}
+				failures[f].runs++
+				failures[f].opened = append(failures[f].opened, r.opened...)
+				failures[f].rewritten = failures[f].rewritten || r.rewritten
+			}
 			if s.name == "new" {
 				opened = append(opened, facts.Opened(ev, sandbox.WorkDir)...)
 			}
@@ -441,6 +465,8 @@ func Run(ctx context.Context, o Options) (Report, error) {
 	}
 	rep.Result = facts.Compare(all[0], all[1])
 	rep.Coverage = cover(o.Base, o.Head, opened, path.Join(sandbox.WorkDir, o.Runner.Subdir))
+	warnings, more := judgeFailures(failures, rep.Coverage, o.Runner.Subdir, 2*o.Runs)
+	rep.Warnings, reasons = warnings, append(reasons, more...)
 	rep.Reasons, rep.Inconclusive = reasons, len(reasons) > 0 || rep.Coverage.notExercised()
 	return rep, nil
 }

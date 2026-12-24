@@ -8,6 +8,13 @@ const (
 	HomeDir = "/home/sandbox"
 )
 
+// ScriptShell is where Config.Shell appears inside the sandbox. Nothing exists below FailedScripts:
+// the shell asks for paths there to note a failed script in the trace.
+const (
+	ScriptShell   = "/bdiff/sh"
+	FailedScripts = "/bdiff-failed"
+)
+
 // CacheDir is where Config.Cache appears inside the sandbox.
 const CacheDir = "/npm-cache"
 
@@ -19,6 +26,7 @@ type Config struct {
 	Subdir    string            // working directory below /work
 	Env       map[string]string // the whole environment; nothing is inherited
 	Command   []string
+	Shell     string   // optional host file, mounted read-only and executable at ScriptShell
 	Network   bool     // keep the host network: only for the prefetch, which runs no package code
 	Cache     string   // optional host directory, mounted read-write at CacheDir
 	ROFiles   []string // extra host files mounted read-only at the same path
@@ -45,6 +53,11 @@ func Args(c Config) []string {
 		"--tmpfs", "/tmp",
 	}
 	if c.Untrusted {
+		// Writable as before the root was made read-only below. Ahead of the tool folders, which may
+		// sit under one of these.
+		a = append(a, "--tmpfs", "/var", "--dir", "/var/tmp", "--tmpfs", "/run", "--tmpfs", "/opt", "--tmpfs", "/srv")
+	}
+	if c.Untrusted {
 		a = append(a, "--disable-userns", "--seccomp", "3")
 	}
 	if !c.Network {
@@ -57,8 +70,16 @@ func Args(c Config) []string {
 		a = append(a, "--ro-bind", d, d)
 	}
 	a = append(a, "--bind", c.Workspace, WorkDir, "--bind", c.Home, HomeDir)
+	if c.Shell != "" {
+		a = append(a, "--ro-bind", c.Shell, ScriptShell)
+	}
 	if c.Cache != "" {
 		a = append(a, "--bind", c.Cache, CacheDir)
+	}
+	// The root is a fresh tmpfs. Left writable, a folder holding a mount point could be renamed and
+	// replaced, the script shell's among them.
+	if c.Untrusted {
+		a = append(a, "--remount-ro", "/")
 	}
 	keys := make([]string, 0, len(c.Env))
 	for k := range c.Env {

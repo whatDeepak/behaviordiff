@@ -261,10 +261,17 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 		// npm is kept off the fake ~/.npmrc, so that a package reading it stands out. Scripts inherit
 		// that setting, so one that finds the file through npm_config_userconfig is not seen.
 		cfg.Command = []string{"/bin/bash", "--norc", "-c", waitAll, "bash", npm, "rebuild", "--userconfig=/dev/null", "--offline", "--foreground-scripts", "--ignore-scripts=false",
-			"--script-shell=/bin/sh", "--dangerously-allow-all-scripts", "--no-audit", "--no-fund"}
+			"--script-shell=" + sandbox.ScriptShell, "--dangerously-allow-all-scripts", "--no-audit", "--no-fund"}
 		setup := testSetup(ws, o.Subdir)
+		// Mounted read-only, so no script can change what runs the ones after it.
+		shell := filepath.Join(out, "script-shell")
+		if err := os.WriteFile(shell, []byte(scriptShell), 0o755); err != nil {
+			return m, err
+		}
+		install := cfg
+		install.Command, install.Shell = cfg.Command, shell
 		// A failure still leaves tests to run; it is recorded and makes the run inconclusive.
-		t, err := traced(ctx, out, "-install", bwrap, cfg, o.Timeout)
+		t, err := traced(ctx, out, "-install", bwrap, install, o.Timeout)
 		if err != nil {
 			return m, fmt.Errorf("install scripts: %w", err)
 		}
