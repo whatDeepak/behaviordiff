@@ -1,6 +1,7 @@
 #!/bin/bash
 # Installs the sandbox tools, the npm tool root and the behaviordiff binary on a CI runner.
 set -euo pipefail
+. "${BASH_SOURCE[0]%/*}/safe-path.sh"
 
 sudo apt-get update -qq
 sudo apt-get install -y -qq bubblewrap strace >/dev/null

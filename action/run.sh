@@ -3,6 +3,7 @@
 # Also writes not-exercised=true when the only problem is that no changed package was opened.
 # Expects RUNNER_TEMP, GITHUB_WORKSPACE, GITHUB_OUTPUT, GITHUB_STEP_SUMMARY and the BD_* inputs.
 set -euo pipefail
+. "${BASH_SOURCE[0]%/*}/safe-path.sh"
 
 bd=${BD_BINARY:-$RUNNER_TEMP/behaviordiff}
 tool=${BD_TOOL_ROOT:-$RUNNER_TEMP/bd-tool}
@@ -35,6 +36,8 @@ fi
 
 # A symlink in the checkout could point the comparison at some other, unchanged project.
 [ "$(realpath -e "$head")" = "$(realpath -s "$head")" ] || fail "the lockfile is reached through a symlink, which is refused"
+# The base is read through this folder, also when the head lockfile is given.
+[ "$(realpath -e "$dir")" = "$(realpath -s "$dir")" ] || fail "the project is reached through a symlink, which is refused"
 
 base=${BD_BASE_LOCKFILE:-}
 if [ -z "$base" ]; then

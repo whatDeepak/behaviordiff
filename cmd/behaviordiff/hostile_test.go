@@ -78,3 +78,27 @@ func TestProgramsFromNodeModulesAreNotRunOnTheHost(t *testing.T) {
 		t.Errorf("ran on the host: %s", ran)
 	}
 }
+
+func TestANodeInASymlinkedLocalPrefixIsRefused(t *testing.T) {
+	prefix := nodeInstall(t)
+	home := prefix + "-home"
+	sh(t, filepath.Dir(prefix), "mkdir -p "+home+" && cp -a "+prefix+" "+home+"/dotlocal && ln -s dotlocal "+home+"/.local")
+	t.Cleanup(func() { os.RemoveAll(home) })
+	t.Setenv("PATH", home+"/.local/bin:/usr/bin:/bin")
+	t.Setenv("HOME", home)
+	var out, errw bytes.Buffer
+	if code := run([]string{"doctor"}, &out, &errw); code != 2 || !strings.Contains(out.String(), "home") {
+		t.Errorf("code=%d\n%s", code, out.String())
+	}
+}
+
+// A submodule's git directory is under .git too, but its history is somebody else's.
+func TestASubmoduleBelowTheProjectCannotAnswerForTheBase(t *testing.T) {
+	dir := repo(t)
+	sh(t, dir, `lib=$(mktemp -d); cp app/package.json app/package-lock.json "$lib"/
+git init -q -b main "$lib"; git -C "$lib" add -A; git -C "$lib" -c user.name=t -c user.email=t@t.invalid commit -qm new
+git rm -rqf app; rm -rf app; git -c protocol.file.allow=always submodule add -q "$lib" app`)
+	if code, out := checkRef(dir); code != 2 || !strings.Contains(out, "repository") {
+		t.Errorf("code=%d %s", code, out)
+	}
+}

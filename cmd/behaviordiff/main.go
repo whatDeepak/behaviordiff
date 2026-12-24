@@ -252,7 +252,7 @@ func runCheck(args []string, out, errw io.Writer) int {
 			return fail(err)
 		}
 		defer os.RemoveAll(tmp)
-		base, err := baseFromRef(dir, *baseRef, tmp)
+		base, err := baseFromRef(r.ProjectRoot, dir, *baseRef, tmp)
 		if err != nil {
 			return fail(err)
 		}

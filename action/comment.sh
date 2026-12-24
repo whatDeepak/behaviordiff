@@ -2,6 +2,7 @@
 # Creates or updates the one behaviordiff comment on the pull request. Expects GH_TOKEN, BD_PR,
 # BD_REPORT, BD_KEY and GITHUB_REPOSITORY. Failing to comment (a read-only token on fork PRs) is not an error.
 set -euo pipefail
+. "${BASH_SOURCE[0]%/*}/safe-path.sh"
 
 # One comment per project, so two jobs in one repository do not overwrite each other.
 marker="<!-- behaviordiff:${BD_KEY:-./} -->"

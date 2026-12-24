@@ -148,3 +148,42 @@ cp -r "$fake"/. app/`,
 		})
 	}
 }
+
+func TestRunScriptChecksTheDirectoryAndThePath(t *testing.T) {
+	d := t.TempDir()
+	repo := filepath.Join(d, "repo")
+	for _, dir := range []string{"app", "decoy"} {
+		os.MkdirAll(filepath.Join(repo, dir), 0o755)
+		os.WriteFile(filepath.Join(repo, dir, "package-lock.json"), []byte("old\n"), 0o644)
+		os.WriteFile(filepath.Join(repo, dir, "package.json"), []byte("{}\n"), 0o644)
+	}
+	sh(t, repo, nil, "bash", "-ec", "git init -q -b main . && git add -A && git -c user.name=t -c user.email=t@t.invalid commit -qm old")
+	base := strings.TrimSpace(sh(t, repo, nil, "git", "rev-parse", "HEAD"))
+	bin, marker := filepath.Join(d, "node_modules", ".bin"), filepath.Join(d, "ran")
+	os.MkdirAll(bin, 0o755)
+	for _, name := range []string{"git", "node", "realpath", "cmp"} {
+		os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\necho "+name+" >>"+marker+"\n"), 0o755)
+	}
+	run := func(env ...string) string {
+		script, _ := filepath.Abs("run.sh")
+		out := filepath.Join(d, "output")
+		os.Remove(out)
+		sh(t, ".", append([]string{"RUNNER_TEMP=" + d, "GITHUB_WORKSPACE=" + repo, "GITHUB_OUTPUT=" + out, "GITHUB_STEP_SUMMARY=" + filepath.Join(d, "summary"),
+			"BD_BINARY=/bin/false", "BD_TOOL_ROOT=/nonexistent", "BD_PROJECT=.", "BD_SUBDIR=app", "BD_BASE_REF=" + base}, env...), "bash", script)
+		o, _ := os.ReadFile(out)
+		return string(o)
+	}
+	if o := run("PATH=" + bin + ":/usr/bin:/bin"); !strings.Contains(o, "exit-code=0") {
+		t.Errorf("unchanged: %q", o)
+	}
+	if ran, err := os.ReadFile(marker); err == nil {
+		t.Errorf("ran from node_modules: %s", ran)
+	}
+	// With its own head lockfile, only the base comes through the symlinked directory.
+	real := filepath.Join(d, "head.json")
+	os.WriteFile(real, []byte("old\n"), 0o644)
+	sh(t, repo, nil, "bash", "-ec", "rm -r app && ln -s decoy app")
+	if o := run("BD_HEAD_LOCKFILE=" + real); !strings.Contains(o, "exit-code=2") {
+		t.Errorf("symlinked directory: %q", o)
+	}
+}

@@ -21,7 +21,7 @@ func currentDir() (string, error) {
 
 // baseFromRef writes the package-lock.json and package.json that ref holds for dir into out, and
 // returns the lockfile's path.
-func baseFromRef(dir, ref, out string) (string, error) {
+func baseFromRef(project, dir, ref, out string) (string, error) {
 	git := func(args ...string) ([]byte, error) {
 		return exec.Command("git", append([]string{"-C", dir}, args...)...).Output()
 	}
@@ -33,6 +33,18 @@ func baseFromRef(dir, ref, out string) (string, error) {
 	}
 	if d := strings.TrimSpace(string(gitDir)); !strings.Contains(d+"/", "/.git/") {
 		return "", fmt.Errorf("git would take %s for a repository, which has no .git folder: refused", d)
+	}
+	// Nor may a repository nested in the project, such as a submodule, answer for it.
+	top, err := git("rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", fmt.Errorf("%s is not in the working tree of a git repository", dir)
+	}
+	abs, err := filepath.Abs(project)
+	if err != nil {
+		return "", err
+	}
+	if t := strings.TrimSpace(string(top)); abs != t && !strings.HasPrefix(abs, strings.TrimSuffix(t, "/")+"/") {
+		return "", fmt.Errorf("%s is a repository of its own inside the project (a submodule?): pass it as --project", t)
 	}
 	var sha string
 	if !strings.HasPrefix(ref, "-") { // git would read it as an option

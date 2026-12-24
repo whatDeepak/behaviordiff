@@ -68,7 +68,10 @@ func FindTools(toolRoot string) (Tools, error) {
 		}
 		// ~/.local is shared with other programs, so it is as private as the home.
 		local := filepath.Join(home, ".local")
-		if within(prefix, home) || within(resolved, home) || prefix == local || resolved == filepath.Join(local, name) {
+		if l, err := filepath.EvalSymlinks(local); err == nil {
+			local = l
+		}
+		if within(prefix, home) || within(resolved, home) || prefix == local || resolved == filepath.Join(local, name) || resolved == filepath.Join(home, ".local", name) {
 			return Tools{}, fmt.Errorf("using the Node install at %s would show your home directory to the tests: pass --tool-root", prefix)
 		}
 		t.Mounts = append(t.Mounts, dir)
