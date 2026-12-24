@@ -9,8 +9,8 @@ import (
 	"sync"
 	"testing"
 
-	"behaviordiff/internal/facts"
-	"behaviordiff/internal/runner"
+	"github.com/whatDeepak/behaviordiff/internal/facts"
+	"github.com/whatDeepak/behaviordiff/internal/runner"
 )
 
 // A package from an earlier run can leave symlinks behind; a second check must not write through them.

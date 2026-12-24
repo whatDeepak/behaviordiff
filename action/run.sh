@@ -3,6 +3,7 @@
 # Also writes not-exercised=true when the only problem is that no changed package was opened.
 # Expects RUNNER_TEMP, GITHUB_WORKSPACE, GITHUB_OUTPUT, GITHUB_STEP_SUMMARY and the BD_* inputs.
 set -euo pipefail
+. "${BASH_SOURCE[0]%/*}/safe-path.sh"
 
 bd=${BD_BINARY:-$RUNNER_TEMP/behaviordiff}
 tool=${BD_TOOL_ROOT:-$RUNNER_TEMP/bd-tool}
@@ -33,6 +34,11 @@ if [ -z "${BD_HEAD_LOCKFILE:-}" ] && [ -e "$dir/npm-shrinkwrap.json" ]; then
   fail "the project has npm-shrinkwrap.json, which is not supported"
 fi
 
+# A symlink in the checkout could point the comparison at some other, unchanged project.
+[ "$(realpath -e "$head")" = "$(realpath -s "$head")" ] || fail "the lockfile is reached through a symlink, which is refused"
+# The base is read through this folder, also when the head lockfile is given.
+[ "$(realpath -e "$dir")" = "$(realpath -s "$dir")" ] || fail "the project is reached through a symlink, which is refused"
+
 base=${BD_BASE_LOCKFILE:-}
 if [ -z "$base" ]; then
   ref=${BD_BASE_REF:-}
@@ -43,6 +49,13 @@ if [ -z "$base" ]; then
     ref=$(git rev-parse 'HEAD^1')
   fi
   git cat-file -e "$ref^{commit}" 2>/dev/null || fail "the base commit is not in the checkout: use actions/checkout with fetch-depth: 0"
+  # A pull request can commit files that make git treat a folder as a repository of its own, and
+  # answer for the base commit. It cannot commit a .git folder.
+  gitdir=$(git -C "$dir" rev-parse --absolute-git-dir) || fail "no git repository at the project"
+  [[ $gitdir/ == */.git/* ]] || fail "git would take the project's files for a repository, which is refused"
+  # Nor may a submodule in the project's place answer: its history is its own.
+  [ "$(git -C "$dir" rev-parse --show-toplevel)" = "$(git rev-parse --show-toplevel)" ] ||
+    fail "the project is a repository of its own (a submodule?), which is refused"
   # "./" makes git resolve the path from the directory, not from the repository root.
   git -C "$dir" cat-file -e "$ref:./package-lock.json" 2>/dev/null || fail "the base commit has no package-lock.json there"
   if git -C "$dir" cat-file -e "$ref:./npm-shrinkwrap.json" 2>/dev/null; then

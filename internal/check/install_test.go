@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"behaviordiff/internal/facts"
-	"behaviordiff/internal/runner"
+	"github.com/whatDeepak/behaviordiff/internal/facts"
+	"github.com/whatDeepak/behaviordiff/internal/runner"
 )
 
 // fx-install's new version acts only in its postinstall script, and the command here loads nothing.

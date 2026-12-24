@@ -105,3 +105,122 @@ func TestCommentScript(t *testing.T) {
 		t.Errorf("read-only token: %s", out)
 	}
 }
+
+// Both of these would let a pull request make the action report "did not change".
+func TestRunScriptRefusesAHostileCheckout(t *testing.T) {
+	for name, hostile := range map[string]string{
+		"planted repository": `fake=$(mktemp -d); git init -q --bare -b main "$fake"
+git --git-dir="$fake" --work-tree=app add -A
+git --git-dir="$fake" --work-tree=app -c user.name=t -c user.email=t@t.invalid commit -qm planted
+git --git-dir="$fake" config core.bare false; git --git-dir="$fake" config core.worktree .
+cp -r "$fake"/. app/`,
+		"symlinked directory": `git checkout -q -- app && mv app decoy && ln -s decoy app`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := t.TempDir()
+			repo := filepath.Join(d, "repo")
+			os.MkdirAll(filepath.Join(repo, "app"), 0o755)
+			os.WriteFile(filepath.Join(repo, "app", "package-lock.json"), []byte("old\n"), 0o644)
+			os.WriteFile(filepath.Join(repo, "app", "package.json"), []byte("{}\n"), 0o644)
+			sh(t, repo, nil, "cp", "-r", "app", "decoy")
+			sh(t, repo, nil, "bash", "-ec", "git init -q -b main . && git add -A && git -c user.name=t -c user.email=t@t.invalid commit -qm old")
+			base := strings.TrimSpace(sh(t, repo, nil, "git", "rev-parse", "HEAD"))
+			os.WriteFile(filepath.Join(repo, "app", "package-lock.json"), []byte("new\n"), 0o644)
+			if name == "planted repository" {
+				sh(t, repo, nil, "bash", "-ec", hostile)
+				// the planted repository answers for the base commit's id
+				base = strings.TrimSpace(sh(t, repo, nil, "git", "-C", "app", "rev-parse", "HEAD"))
+				sh(t, repo, nil, "bash", "-ec", "git fetch -q app main")
+			} else {
+				os.WriteFile(filepath.Join(repo, "app", "package-lock.json"), []byte("old\n"), 0o644)
+				sh(t, repo, nil, "bash", "-ec", "rm -r app && ln -s decoy app && git add -A && git -c user.name=t -c user.email=t@t.invalid commit -qm link")
+			}
+			script, _ := filepath.Abs("run.sh")
+			out := filepath.Join(d, "output")
+			sum := filepath.Join(d, "summary")
+			sh(t, ".", []string{"RUNNER_TEMP=" + d, "GITHUB_WORKSPACE=" + repo, "GITHUB_OUTPUT=" + out, "GITHUB_STEP_SUMMARY=" + sum,
+				"BD_BINARY=/bin/false", "BD_TOOL_ROOT=/nonexistent", "BD_PROJECT=.", "BD_SUBDIR=app", "BD_BASE_REF=" + base}, "bash", script)
+			o, _ := os.ReadFile(out)
+			r, _ := os.ReadFile(sum)
+			if !strings.Contains(string(o), "exit-code=2") {
+				t.Errorf("%q %q", o, r)
+			}
+		})
+	}
+}
+
+func TestRunScriptChecksTheDirectoryAndThePath(t *testing.T) {
+	d := t.TempDir()
+	repo := filepath.Join(d, "repo")
+	for _, dir := range []string{"app", "decoy"} {
+		os.MkdirAll(filepath.Join(repo, dir), 0o755)
+		os.WriteFile(filepath.Join(repo, dir, "package-lock.json"), []byte("old\n"), 0o644)
+		os.WriteFile(filepath.Join(repo, dir, "package.json"), []byte("{}\n"), 0o644)
+	}
+	sh(t, repo, nil, "bash", "-ec", "git init -q -b main . && git add -A && git -c user.name=t -c user.email=t@t.invalid commit -qm old")
+	base := strings.TrimSpace(sh(t, repo, nil, "git", "rev-parse", "HEAD"))
+	bin, marker := filepath.Join(d, "node_modules", ".bin"), filepath.Join(d, "ran")
+	os.MkdirAll(bin, 0o755)
+	for _, name := range []string{"git", "node", "realpath", "cmp"} {
+		os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\necho "+name+" >>"+marker+"\n"), 0o755)
+	}
+	run := func(env ...string) string {
+		script, _ := filepath.Abs("run.sh")
+		out := filepath.Join(d, "output")
+		os.Remove(out)
+		sh(t, ".", append([]string{"RUNNER_TEMP=" + d, "GITHUB_WORKSPACE=" + repo, "GITHUB_OUTPUT=" + out, "GITHUB_STEP_SUMMARY=" + filepath.Join(d, "summary"),
+			"BD_BINARY=/bin/false", "BD_TOOL_ROOT=/nonexistent", "BD_PROJECT=.", "BD_SUBDIR=app", "BD_BASE_REF=" + base}, env...), "bash", script)
+		o, _ := os.ReadFile(out)
+		return string(o)
+	}
+	if o := run("PATH=" + bin + ":/usr/bin:/bin"); !strings.Contains(o, "exit-code=0") {
+		t.Errorf("unchanged: %q", o)
+	}
+	if ran, err := os.ReadFile(marker); err == nil {
+		t.Errorf("ran from node_modules: %s", ran)
+	}
+	// With its own head lockfile, only the base comes through the symlinked directory.
+	real := filepath.Join(d, "head.json")
+	os.WriteFile(real, []byte("old\n"), 0o644)
+	sh(t, repo, nil, "bash", "-ec", "rm -r app && ln -s decoy app")
+	if o := run("BD_HEAD_LOCKFILE=" + real); !strings.Contains(o, "exit-code=2") {
+		t.Errorf("symlinked directory: %q", o)
+	}
+}
+
+// PATH is used to find the shell before any script can clean it.
+func TestActionStepsNameTheShellByPath(t *testing.T) {
+	b, err := os.ReadFile("../action.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		l := strings.TrimSpace(line)
+		if strings.HasPrefix(l, "shell:") && l != "shell: /bin/bash --noprofile --norc -eo pipefail {0}" || strings.HasPrefix(l, "run: bash ") {
+			t.Errorf("found on PATH: %s", l)
+		}
+	}
+}
+
+func TestRunScriptKeepsASubmoduleFromAnsweringForTheBase(t *testing.T) {
+	d := t.TempDir()
+	repo := filepath.Join(d, "repo")
+	os.MkdirAll(filepath.Join(repo, "app"), 0o755)
+	// The root and app lockfiles differ; a submodule put at app shares this history, so it has the base commit.
+	os.WriteFile(filepath.Join(repo, "package-lock.json"), []byte("new\n"), 0o644)
+	os.WriteFile(filepath.Join(repo, "package.json"), []byte("{}\n"), 0o644)
+	os.WriteFile(filepath.Join(repo, "app", "package-lock.json"), []byte("old\n"), 0o644)
+	os.WriteFile(filepath.Join(repo, "app", "package.json"), []byte("{}\n"), 0o644)
+	git := "git -c user.name=t -c user.email=t@t.invalid -c protocol.file.allow=always"
+	sh(t, repo, nil, "bash", "-ec", "git init -q -b main . && git add -A && "+git+" commit -qm old")
+	base := strings.TrimSpace(sh(t, repo, nil, "git", "rev-parse", "HEAD"))
+	sh(t, repo, nil, "bash", "-ec", "git clone -q . ../fork && git rm -rqf app && "+git+" submodule add -q "+filepath.Join(d, "fork")+" app")
+	// The submodule's own checkout holds the "new" lockfile at its root.
+	script, _ := filepath.Abs("run.sh")
+	out := filepath.Join(d, "output")
+	sh(t, ".", []string{"RUNNER_TEMP=" + d, "GITHUB_WORKSPACE=" + repo, "GITHUB_OUTPUT=" + out, "GITHUB_STEP_SUMMARY=" + filepath.Join(d, "summary"),
+		"BD_BINARY=/bin/false", "BD_TOOL_ROOT=/nonexistent", "BD_PROJECT=.", "BD_SUBDIR=app", "BD_BASE_REF=" + base}, "bash", script)
+	if o, _ := os.ReadFile(out); !strings.Contains(string(o), "exit-code=2") {
+		t.Errorf("%q", o)
+	}
+}

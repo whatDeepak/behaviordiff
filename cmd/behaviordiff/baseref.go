@@ -1,0 +1,86 @@
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+)
+
+// currentDir is the working directory by its real path: a lockfile reached through a symlink is
+// refused, and nobody typed this path.
+func currentDir() (string, error) {
+	d, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(d)
+}
+
+// baseFromRef writes the package-lock.json and package.json that ref holds for dir into out, and
+// returns the lockfile's path.
+func baseFromRef(project, dir, ref, out string) (string, error) {
+	git := func(args ...string) ([]byte, error) {
+		return exec.Command("git", append([]string{"-C", dir}, args...)...).Output()
+	}
+	// A project can hold files that make git treat a folder as a repository of its own and answer
+	// for the base commit. It cannot hold a .git folder.
+	gitDir, err := git("rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return "", fmt.Errorf("%s is not in a git repository", dir)
+	}
+	if d := strings.TrimSpace(string(gitDir)); !strings.Contains(d+"/", "/.git/") {
+		return "", fmt.Errorf("git would take %s for a repository, which has no .git folder: refused", d)
+	}
+	// Nor may a repository nested in the project, such as a submodule, answer for it.
+	top, err := git("rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", fmt.Errorf("%s is not in the working tree of a git repository", dir)
+	}
+	abs, err := filepath.Abs(project)
+	if err != nil {
+		return "", err
+	}
+	if t := strings.TrimSpace(string(top)); abs != t && !strings.HasPrefix(abs, strings.TrimSuffix(t, "/")+"/") {
+		return "", fmt.Errorf("%s is a repository of its own inside the project (a submodule?): pass it as --project", t)
+	}
+	var sha string
+	if !strings.HasPrefix(ref, "-") { // git would read it as an option
+		b, err := git("rev-parse", "--verify", "--quiet", ref+"^{commit}")
+		if err == nil {
+			sha = strings.TrimSpace(string(b))
+		}
+	}
+	if sha == "" {
+		return "", fmt.Errorf("%s is not a commit in the git repository at %s", ref, dir)
+	}
+	// "./" makes git resolve the path from dir, not from the repository root.
+	if _, err := git("cat-file", "-e", sha+":./npm-shrinkwrap.json"); err == nil {
+		return "", fmt.Errorf("%s has npm-shrinkwrap.json, which is not supported", ref)
+	}
+	for _, name := range []string{"package-lock.json", "package.json"} {
+		b, err := git("cat-file", "blob", sha+":./"+name)
+		if err != nil {
+			return "", fmt.Errorf("%s has no %s there", ref, name)
+		}
+		if err := os.WriteFile(filepath.Join(out, name), b, 0o644); err != nil {
+			return "", err
+		}
+	}
+	return filepath.Join(out, "package-lock.json"), nil
+}
+
+func sameFile(a, b string) (bool, error) {
+	x, err := os.ReadFile(a)
+	if err != nil {
+		return false, err
+	}
+	// Lstat: a symlink here could name any host file.
+	if st, err := os.Lstat(b); err != nil || !st.Mode().IsRegular() {
+		return false, fmt.Errorf("lockfile %s is not a regular file", b)
+	}
+	y, err := os.ReadFile(b)
+	return bytes.Equal(x, y), err
+}

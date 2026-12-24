@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"behaviordiff/internal/sandbox"
+	"github.com/whatDeepak/behaviordiff/internal/sandbox"
 )
 
 // installRun runs a project with one local dependency whose postinstall writes DEP-RAN, plus the
