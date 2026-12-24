@@ -30,6 +30,7 @@ type Options struct {
 	Runs   int            // runs per side
 	Jobs   int            // runs in parallel
 	NoLoad bool           // do not load the changed packages after the tests
+	Strict bool           // a failing test run is inconclusive even if it failed before the change too
 
 	run func(context.Context, runner.Options) (runner.Meta, error) // tests replace it
 }
@@ -45,6 +46,9 @@ type Report struct {
 	Coverage        Coverage
 	// Warnings are things that limit what was seen without making the result inconclusive.
 	Warnings []string
+	// TestsFailed says that the tests failed both before and after in the same way, and were compared
+	// anyway.
+	TestsFailed string
 }
 
 // Exit codes of a check.
@@ -69,13 +73,16 @@ func (r Report) ExitCode() int {
 // LoadRun reads one run directory. reason is non-empty when the run makes a comparison inconclusive.
 // A missing meta.json is not an error: a bare trace can still be read.
 func LoadRun(dir string) (fs []facts.Fact, reason string, err error) {
-	fs, _, _, failed, reason, err := loadRun(dir)
+	fs, _, _, failed, exit, reason, err := loadRun(dir)
 	// With no lockfiles to compare, no failed script can be excused.
 	notes := []string{}
 	for f := range failed {
 		notes = append(notes, f.String())
 	}
 	slices.Sort(notes)
+	if exit != 0 {
+		notes = append(notes, fmt.Sprintf("test exit %d", exit))
+	}
 	for _, n := range notes {
 		if reason == "" {
 			reason = dir
@@ -87,19 +94,19 @@ func LoadRun(dir string) (fs []facts.Fact, reason string, err error) {
 
 // loadRun reads a run's traces and what it left in the fake home. ev and loaded are the events of
 // the tests and of the loading: coverage counts them apart, and running an install script is neither.
-func loadRun(dir string) (fs []facts.Fact, ev, loaded []facts.Event, failed map[installFailure]ran, reason string, err error) {
+func loadRun(dir string) (fs []facts.Fact, ev, loaded []facts.Event, failed map[installFailure]ran, exit int, reason string, err error) {
 	ev, err = readTrace(filepath.Join(dir, "trace.txt"))
 	if err != nil {
-		return nil, nil, nil, nil, "", err
+		return nil, nil, nil, nil, 0, "", err
 	}
 	loaded, err = readTrace(filepath.Join(dir, "trace-load.txt"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, nil, nil, nil, "", err
+		return nil, nil, nil, nil, 0, "", err
 	}
 	// Saved runs may have no install trace.
 	install, err := readTrace(filepath.Join(dir, "trace-install.txt"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, nil, nil, nil, "", err
+		return nil, nil, nil, nil, 0, "", err
 	}
 	var why []string
 	if b, err := os.ReadFile(filepath.Join(dir, "meta.json")); err == nil {
@@ -111,8 +118,11 @@ func loadRun(dir string) (fs []facts.Fact, ev, loaded []facts.Event, failed map[
 			if len(m.InstallChanged) > 0 {
 				why = append(why, "install scripts changed "+strings.Join(m.InstallChanged, ", ")+", which the tests then ran with")
 			}
-			if m.ExitCode != 0 || m.TimedOut {
+			// A plain failure is the caller's to judge, against the other side.
+			if m.TimedOut {
 				why = append(why, fmt.Sprintf("test exit %d, timed_out=%v", m.ExitCode, m.TimedOut))
+			} else {
+				exit = m.ExitCode
 			}
 			if m.LoadExit != 0 || m.LoadTimedOut {
 				why = append(why, fmt.Sprintf("loading the changed packages exit %d, timed_out=%v", m.LoadExit, m.LoadTimedOut))
@@ -121,15 +131,15 @@ func loadRun(dir string) (fs []facts.Fact, ev, loaded []facts.Event, failed map[
 	}
 	changes, err := runner.ReadHomeChanges(dir)
 	if err != nil {
-		return nil, nil, nil, nil, "", err
+		return nil, nil, nil, nil, 0, "", err
 	}
 	installChanges, err := runner.ReadInstallHomeChanges(dir)
 	if err != nil {
-		return nil, nil, nil, nil, "", err
+		return nil, nil, nil, nil, 0, "", err
 	}
 	loadChanges, err := runner.ReadLoadHomeChanges(dir)
 	if err != nil {
-		return nil, nil, nil, nil, "", err
+		return nil, nil, nil, nil, 0, "", err
 	}
 	unresolved, first := 0, ""
 	// Each trace is read on its own, with its own home changes: the two sandboxes reuse the same
@@ -177,7 +187,7 @@ func loadRun(dir string) (fs []facts.Fact, ev, loaded []facts.Event, failed map[
 	if len(why) > 0 {
 		reason = dir + ": " + strings.Join(why, "; ")
 	}
-	return fs, ev, loaded, failed, reason, nil
+	return fs, ev, loaded, failed, exit, reason, nil
 }
 
 func readTrace(name string) ([]facts.Event, error) {
@@ -511,10 +521,11 @@ func Run(ctx context.Context, o Options) (Report, error) {
 	var all [2][][]facts.Fact
 	var reasons, opened, onLoad []string
 	failures := map[installFailure]*seenFailure{}
+	var tests [2][]testRun
 	for n, s := range sides {
 		for i := 1; i <= o.Runs; i++ {
 			dir := filepath.Join(o.OutDir, s.name, fmt.Sprintf("r%d", i))
-			fs, ev, loaded, failed, reason, err := loadRun(dir)
+			fs, ev, loaded, failed, exit, reason, err := loadRun(dir)
 			if err != nil {
 				return rep, err
 			}
@@ -527,6 +538,7 @@ func Run(ctx context.Context, o Options) (Report, error) {
 				failures[f].opened = append(failures[f].opened, r.opened...)
 				failures[f].rewritten = failures[f].rewritten || r.rewritten
 			}
+			tests[n] = append(tests[n], readTestRun(dir, exit, ev))
 			if s.name == "new" {
 				opened = append(opened, facts.Opened(ev, sandbox.WorkDir)...)
 				onLoad = append(onLoad, facts.Opened(loaded, sandbox.WorkDir)...)
@@ -537,6 +549,8 @@ func Run(ctx context.Context, o Options) (Report, error) {
 		}
 	}
 	rep.Result = facts.Compare(all[0], all[1])
+	note, more := judgeTests(tests, o.Strict)
+	rep.TestsFailed, reasons = note, append(reasons, more...)
 	root := path.Join(sandbox.WorkDir, o.Runner.Subdir)
 	rep.Coverage = cover(o.Base, o.Head, opened, root)
 	for _, k := range cover(o.Base, o.Head, onLoad, root).Opened {

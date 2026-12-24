@@ -131,6 +131,9 @@ func Markdown(r Report) string {
 		}
 	}
 	coverage(&b, r.Coverage)
+	if r.TestsFailed != "" {
+		fmt.Fprintf(&b, "\n%s\n", clean(r.TestsFailed))
+	}
 	list(&b, "Added: in every new run, in no old run", r.Added)
 	if len(r.Reasons) > 0 {
 		fmt.Fprintf(&b, "\n### Runs that could not be fully checked (%d)\n\n", len(r.Reasons))
