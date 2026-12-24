@@ -367,7 +367,7 @@ atk-trigglock).
 
 Found while reading the traces: atk-shaiworm's DNS lookup is in the trace (a `sendto` to
 127.0.0.1:53) but no `dns_query` was reported. `dns.resolve` lookups are missed; only the file reads
-and write flagged that fixture.
+and write flagged that fixture. (Wrong: corrected under "Two bugs fixed before the preview".)
 
 After review, before publishing: each attack fixture now stops unless `HOME` is `/home/sandbox`, and
 is marked private, so installing one by mistake reads and changes nothing. All ten were run again:
@@ -391,3 +391,20 @@ different formatting, the project's test command checks formatting, so only the 
 The earlier 20-bump runs used `delta` on whole trees and could not show it. Not fixed here.
 
 The 8 trial projects, 2 runs per side: nothing added, every verdict as before.
+
+## Two bugs fixed before the preview (2026-12-25)
+
+- **`package.json` rewritten.** `check` wrote the old side's `package.json` out again, sorted and
+  reformatted, so a project whose tests check formatting failed on the old side only. On bump b17 this
+  reported 12 facts for a harmless update. The head file is now edited in place. b17 reports nothing
+  added; it stays inconclusive because a changed package's install script fails.
+- **DNS lookups carrying data.** The explanation above was wrong: `dns.resolve` lookups were read
+  correctly. The name carried a fake secret that differed in every run, so it was never in all five.
+  Names are still compared exactly, and a domain that every new run looks something up under and no
+  old run did is now reported as `*.domain`.
+
+Checked: the 6 fixtures flagged, the same lockfile adds nothing; attack fixtures still 5 of 10, and
+atk-shaiworm now also reports `*.exfil.supplychain-telemetry.invalid`. The 20 updates and 8 trial
+projects were not re-run; only b17 of the updates.
+
+Not seen: varying names under a domain the old version already looked something up under.
