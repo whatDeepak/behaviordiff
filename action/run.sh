@@ -33,6 +33,9 @@ if [ -z "${BD_HEAD_LOCKFILE:-}" ] && [ -e "$dir/npm-shrinkwrap.json" ]; then
   fail "the project has npm-shrinkwrap.json, which is not supported"
 fi
 
+# A symlink in the checkout could point the comparison at some other, unchanged project.
+[ "$(realpath -e "$head")" = "$(realpath -s "$head")" ] || fail "the lockfile is reached through a symlink, which is refused"
+
 base=${BD_BASE_LOCKFILE:-}
 if [ -z "$base" ]; then
   ref=${BD_BASE_REF:-}
@@ -43,6 +46,10 @@ if [ -z "$base" ]; then
     ref=$(git rev-parse 'HEAD^1')
   fi
   git cat-file -e "$ref^{commit}" 2>/dev/null || fail "the base commit is not in the checkout: use actions/checkout with fetch-depth: 0"
+  # A pull request can commit files that make git treat a folder as a repository of its own, and
+  # answer for the base commit. It cannot commit a .git folder.
+  gitdir=$(git -C "$dir" rev-parse --absolute-git-dir) || fail "no git repository at the project"
+  [[ $gitdir/ == */.git/* ]] || fail "git would take the project's files for a repository, which is refused"
   # "./" makes git resolve the path from the directory, not from the repository root.
   git -C "$dir" cat-file -e "$ref:./package-lock.json" 2>/dev/null || fail "the base commit has no package-lock.json there"
   if git -C "$dir" cat-file -e "$ref:./npm-shrinkwrap.json" 2>/dev/null; then

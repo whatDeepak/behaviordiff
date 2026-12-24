@@ -105,3 +105,46 @@ func TestCommentScript(t *testing.T) {
 		t.Errorf("read-only token: %s", out)
 	}
 }
+
+// Both of these would let a pull request make the action report "did not change".
+func TestRunScriptRefusesAHostileCheckout(t *testing.T) {
+	for name, hostile := range map[string]string{
+		"planted repository": `fake=$(mktemp -d); git init -q --bare -b main "$fake"
+git --git-dir="$fake" --work-tree=app add -A
+git --git-dir="$fake" --work-tree=app -c user.name=t -c user.email=t@t.invalid commit -qm planted
+git --git-dir="$fake" config core.bare false; git --git-dir="$fake" config core.worktree .
+cp -r "$fake"/. app/`,
+		"symlinked directory": `git checkout -q -- app && mv app decoy && ln -s decoy app`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := t.TempDir()
+			repo := filepath.Join(d, "repo")
+			os.MkdirAll(filepath.Join(repo, "app"), 0o755)
+			os.WriteFile(filepath.Join(repo, "app", "package-lock.json"), []byte("old\n"), 0o644)
+			os.WriteFile(filepath.Join(repo, "app", "package.json"), []byte("{}\n"), 0o644)
+			sh(t, repo, nil, "cp", "-r", "app", "decoy")
+			sh(t, repo, nil, "bash", "-ec", "git init -q -b main . && git add -A && git -c user.name=t -c user.email=t@t.invalid commit -qm old")
+			base := strings.TrimSpace(sh(t, repo, nil, "git", "rev-parse", "HEAD"))
+			os.WriteFile(filepath.Join(repo, "app", "package-lock.json"), []byte("new\n"), 0o644)
+			if name == "planted repository" {
+				sh(t, repo, nil, "bash", "-ec", hostile)
+				// the planted repository answers for the base commit's id
+				base = strings.TrimSpace(sh(t, repo, nil, "git", "-C", "app", "rev-parse", "HEAD"))
+				sh(t, repo, nil, "bash", "-ec", "git fetch -q app main")
+			} else {
+				os.WriteFile(filepath.Join(repo, "app", "package-lock.json"), []byte("old\n"), 0o644)
+				sh(t, repo, nil, "bash", "-ec", "rm -r app && ln -s decoy app && git add -A && git -c user.name=t -c user.email=t@t.invalid commit -qm link")
+			}
+			script, _ := filepath.Abs("run.sh")
+			out := filepath.Join(d, "output")
+			sum := filepath.Join(d, "summary")
+			sh(t, ".", []string{"RUNNER_TEMP=" + d, "GITHUB_WORKSPACE=" + repo, "GITHUB_OUTPUT=" + out, "GITHUB_STEP_SUMMARY=" + sum,
+				"BD_BINARY=/bin/false", "BD_TOOL_ROOT=/nonexistent", "BD_PROJECT=.", "BD_SUBDIR=app", "BD_BASE_REF=" + base}, "bash", script)
+			o, _ := os.ReadFile(out)
+			r, _ := os.ReadFile(sum)
+			if !strings.Contains(string(o), "exit-code=2") {
+				t.Errorf("%q %q", o, r)
+			}
+		})
+	}
+}
