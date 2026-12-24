@@ -40,7 +40,7 @@ const usage = `usage:
   behaviordiff delta -old D1,D2,... -new D1,D2,...   flag rule: in every new run, in no old run (JSON)
   behaviordiff check (--base-ref REF | --base LOCKFILE) [--head LOCKFILE] [--project DIR] [--subdir D]
                [--tool-root DIR]
-               [--runs 5] [--jobs 1] [--out DIR] [--npm-cache DIR] [--timeout 5m] [--no-install-scripts] [-- test command]
+               [--runs 5] [--jobs 1] [--out DIR] [--npm-cache DIR] [--timeout 5m] [--no-install-scripts] [--no-load] [-- test command]
                markdown report; exit 0 nothing added, 1 added, 2 error, 3 inconclusive
   behaviordiff doctor [--tool-root DIR]  check that this machine can run it; exit 2 if not`
 
@@ -193,6 +193,7 @@ func runCheck(args []string, out, errw io.Writer) int {
 	fs.StringVar(&r.NpmCache, "npm-cache", "", "npm cache directory for the prefetch (default: inside --out)")
 	fs.DurationVar(&r.Timeout, "timeout", 5*time.Minute, "limit for each sandboxed test run")
 	fs.BoolVar(&r.SkipInstallScripts, "no-install-scripts", false, "do not run the dependencies' install scripts")
+	fs.BoolVar(&o.NoLoad, "no-load", false, "do not load the changed packages after the tests")
 	fs.BoolVar(&r.KeepWork, "keep-work", false, "keep the per-run project copies and fake homes (large)")
 	fs.StringVar(&o.Base, "base", "", "lockfile before the bump; a package.json next to it is used too")
 	baseRef := fs.String("base-ref", "", "git commit or branch to read the old lockfile and package.json from")

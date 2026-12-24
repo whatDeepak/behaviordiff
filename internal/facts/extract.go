@@ -28,8 +28,12 @@ type Fact struct {
 	Phase string `json:"phase,omitempty"`
 }
 
-// PhaseInstall marks a fact from the install scripts' trace.
-const PhaseInstall = "install"
+// PhaseInstall marks a fact from the install scripts' trace, and PhaseLoad one from loading the
+// changed packages directly.
+const (
+	PhaseInstall = "install"
+	PhaseLoad    = "load"
+)
 
 func (f Fact) String() string {
 	if f.Phase != "" {

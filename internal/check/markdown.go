@@ -57,8 +57,11 @@ func list(b *strings.Builder, title string, fs []facts.Fact) {
 	for _, f := range fs {
 		if shown[f.Type] < maxPerType && b.Len() < maxBytes {
 			value := clean(f.Value)
-			if f.Phase == facts.PhaseInstall {
+			switch f.Phase {
+			case facts.PhaseInstall:
 				value += "  (install script)"
+			case facts.PhaseLoad:
+				value += "  (on load)"
 			}
 			fmt.Fprintf(b, "    %-30s %s\n", f.Type, value)
 			shown[f.Type]++
@@ -85,9 +88,12 @@ func coverage(b *strings.Builder, c Coverage) {
 		b.WriteString("\nNo package changed.\n")
 		return
 	}
+	if len(c.Loaded) > 0 {
+		fmt.Fprintf(b, "\n%d more were loaded directly, not by the tests: how they behave when used was not seen.\n", len(c.Loaded))
+	}
 	var missed []string
 	for _, k := range c.Changed {
-		if !slices.Contains(c.Opened, k) {
+		if !slices.Contains(c.Opened, k) && !slices.Contains(c.Loaded, k) {
 			missed = append(missed, k)
 		}
 	}
@@ -118,7 +124,11 @@ func Markdown(r Report) string {
 	case r.Inconclusive:
 		fmt.Fprintf(&b, "**Inconclusive.** The tests never opened a file in any of the %d changed package(s), so this is not a clean result.\n", len(r.Coverage.Changed))
 	default:
-		b.WriteString("**No added behavior** in what the tests exercised.\n")
+		if len(r.Coverage.Loaded) > 0 {
+			b.WriteString("**No added behavior** in what the tests and loading the packages exercised.\n")
+		} else {
+			b.WriteString("**No added behavior** in what the tests exercised.\n")
+		}
 	}
 	coverage(&b, r.Coverage)
 	list(&b, "Added: in every new run, in no old run", r.Added)

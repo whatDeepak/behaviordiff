@@ -74,6 +74,7 @@ fi
 read -r -a test_command <<<"${BD_TEST_COMMAND:-npm test}"
 options=()
 [ "${BD_INSTALL_SCRIPTS:-true}" != false ] || options+=(--no-install-scripts)
+[ "${BD_LOAD:-true}" != false ] || options+=(--no-load)
 code=0
 "$bd" check --project "$project" --subdir "${BD_SUBDIR:-}" --base "$base" --head "$head" --tool-root "$tool" \
   --runs "${BD_RUNS:-5}" --jobs "${BD_JOBS:-1}" --out "$work/out" ${options[@]+"${options[@]}"} -- "${test_command[@]}" >"$report" || code=$?

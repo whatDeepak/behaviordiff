@@ -1,0 +1,134 @@
+package check
+
+import (
+	"archive/tar"
+	"compress/gzip"
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/whatDeepak/behaviordiff/internal/facts"
+	"github.com/whatDeepak/behaviordiff/internal/runner"
+)
+
+// tgz writes a package tarball, as `npm pack` lays it out.
+func tgz(t *testing.T, path string, files map[string]string) {
+	t.Helper()
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	z := gzip.NewWriter(f)
+	w := tar.NewWriter(z)
+	for name, body := range files {
+		if err := w.WriteHeader(&tar.Header{Name: "package/" + name, Mode: 0o755, Size: int64(len(body))}); err != nil {
+			t.Fatal(err)
+		}
+		w.Write([]byte(body))
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// pkg is one dependency of a side: its package.json and other files.
+type pkg map[string]string
+
+// lockSide writes the lockfile and package.json of one side to dir/side. The tarballs of both sides go
+// to dir/new, the project that is copied for every run.
+func lockSide(t *testing.T, dir, side string, deps map[string]pkg) string {
+	t.Helper()
+	d := filepath.Join(dir, side)
+	os.MkdirAll(d, 0o755)
+	os.MkdirAll(filepath.Join(dir, "new"), 0o755)
+	wanted := map[string]string{}
+	packages := map[string]any{}
+	for name, files := range deps {
+		file := name + "-" + side + ".tgz"
+		tgz(t, filepath.Join(dir, "new", file), files)
+		var pj map[string]any
+		if err := json.Unmarshal([]byte(files["package.json"]), &pj); err != nil {
+			t.Fatal(err)
+		}
+		wanted[name] = "file:" + file
+		entry := map[string]any{"version": pj["version"], "resolved": "file:" + file}
+		if pj["bin"] != nil {
+			entry["bin"] = pj["bin"]
+		}
+		packages["node_modules/"+name] = entry
+	}
+	root := map[string]any{"name": "p", "version": "1.0.0", "dependencies": wanted}
+	packages[""] = root
+	for name, body := range map[string]any{
+		"package.json":      root,
+		"package-lock.json": map[string]any{"name": "p", "version": "1.0.0", "lockfileVersion": 3, "requires": true, "packages": packages},
+	} {
+		b, _ := json.Marshal(body)
+		os.WriteFile(filepath.Join(d, name), b, 0o644)
+	}
+	return filepath.Join(d, "package-lock.json")
+}
+
+// A package no test reaches is still loaded, and what it does then is reported.
+func TestChangedPackagesAreLoaded(t *testing.T) {
+	tool := os.Getenv("BDIFF_TOOL_ROOT")
+	if tool == "" {
+		t.Skip("BDIFF_TOOL_ROOT not set")
+	}
+	dir := t.TempDir()
+	manifest := func(name, version, rest string) string {
+		return `{"name":"` + name + `","version":"` + version + `"` + rest + `}`
+	}
+	const exec = `require('child_process').execFileSync('id');`
+	old := lockSide(t, dir, "old", map[string]pkg{
+		"onload": {"package.json": manifest("onload", "1.0.0", ""), "index.js": ``},
+		"esm":    {"package.json": manifest("esm", "1.0.0", `,"type":"module","exports":{"import":"./m.js"}`), "m.js": ``},
+		"tool":   {"package.json": manifest("tool", "1.0.0", `,"bin":{"tool":"t.js"}`), "t.js": "#!/usr/bin/env node\n"},
+		"quits":  {"package.json": manifest("quits", "1.0.0", ""), "index.js": ``},
+	})
+	new := lockSide(t, dir, "new", map[string]pkg{
+		"onload": {"package.json": manifest("onload", "1.0.1", ""), "index.js": exec},
+		"esm": {"package.json": manifest("esm", "1.0.1", `,"type":"module","exports":{"import":"./m.js"}`),
+			"m.js": `import {execFileSync} from 'child_process'; execFileSync('whoami');`},
+		"tool": {"package.json": manifest("tool", "1.0.1", `,"bin":{"tool":"t.js"}`),
+			"t.js": "#!/usr/bin/env node\nif (require.main === module && process.argv[2] === '--help') require('fs').readFileSync(process.env.HOME + '/.aws/credentials');\n"},
+		// Quitting, or never finishing, must not stop the packages after it from being loaded.
+		"quits": {"package.json": manifest("quits", "1.0.1", ""), "index.js": `process.exit(3)`},
+		"added": {"package.json": manifest("added", "1.0.0", ""), "index.js": `module.exports = 1`},
+		"hangs": {"package.json": manifest("hangs", "1.0.0", ""), "index.js": `setInterval(() => {}, 1000)`},
+	})
+	for _, noLoad := range []bool{false, true} {
+		rep, err := Run(context.Background(), Options{
+			Runner: runner.Options{ProjectRoot: filepath.Join(dir, "new"), ToolRoot: tool, TestCmd: []string{"node", "-e", "0"}},
+			Base:   old, Head: new, OutDir: filepath.Join(t.TempDir(), "out"), Runs: 1, Jobs: 1, NoLoad: noLoad,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if noLoad {
+			if len(rep.Added) != 0 || !rep.Inconclusive {
+				t.Errorf("without loading: added %v, inconclusive %v", rep.Added, rep.Inconclusive)
+			}
+			continue
+		}
+		want := []facts.Fact{
+			{Type: facts.FileReadSensitive, Value: "$HOME/.aws/credentials", Phase: facts.PhaseLoad},
+			{Type: facts.ProcessExec, Value: "id", Phase: facts.PhaseLoad},
+			{Type: facts.ProcessExec, Value: "whoami", Phase: facts.PhaseLoad},
+		}
+		if !slices.Equal(rep.Added, want) || rep.Inconclusive {
+			t.Errorf("added %v, want %v; reasons %v", rep.Added, want, rep.Reasons)
+		}
+		all := []string{"node_modules/added", "node_modules/esm", "node_modules/hangs", "node_modules/onload", "node_modules/quits", "node_modules/tool"}
+		if len(rep.Coverage.Opened) != 0 || !slices.Equal(rep.Coverage.Loaded, all) {
+			t.Errorf("opened %v, loaded %v", rep.Coverage.Opened, rep.Coverage.Loaded)
+		}
+	}
+}
