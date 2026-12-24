@@ -5,7 +5,7 @@ import "testing"
 func fs(v ...string) []Fact {
 	var out []Fact
 	for _, s := range v {
-		out = append(out, Fact{ProcessExec, s})
+		out = append(out, Fact{Type: ProcessExec, Value: s})
 	}
 	return out
 }

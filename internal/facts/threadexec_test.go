@@ -32,7 +32,7 @@ func TestExecFromAThread(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			wantFacts(t, extract(t, c.trace), Fact{ProcessExec, c.want})
+			wantFacts(t, extract(t, c.trace), Fact{Type: ProcessExec, Value: c.want})
 		})
 	}
 }

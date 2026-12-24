@@ -27,44 +27,44 @@ func TestDirfdPathsResolveAgainstTheDescriptor(t *testing.T) {
 		want       []Fact
 	}{
 		{"openat write", `openat(3</home/sandbox>, ".bashrc", O_WRONLY|O_CREAT|O_CLOEXEC, 0600) = 4</home/sandbox/.bashrc>`,
-			[]Fact{{PersistenceWrite, "$HOME/.bashrc"}}},
+			[]Fact{{Type: PersistenceWrite, Value: "$HOME/.bashrc"}}},
 		{"openat read", `openat(3</home/sandbox>, ".ssh/id_rsa", O_RDONLY|O_CLOEXEC) = 4</home/sandbox/.ssh/id_rsa>`,
-			[]Fact{{FileReadSensitive, "$HOME/.ssh/id_rsa"}}},
+			[]Fact{{Type: FileReadSensitive, Value: "$HOME/.ssh/id_rsa"}}},
 		{"openat2", `openat2(3</home/sandbox>, ".profile", {flags=O_WRONLY|O_CREAT, mode=0600, resolve=0}, 24) = 4</home/sandbox/.profile>`,
-			[]Fact{{PersistenceWrite, "$HOME/.profile"}}},
+			[]Fact{{Type: PersistenceWrite, Value: "$HOME/.profile"}}},
 		{"unlinkat", `unlinkat(3</home/sandbox>, ".zshrc", 0) = 0`,
-			[]Fact{{PersistenceWrite, "$HOME/.zshrc"}}},
+			[]Fact{{Type: PersistenceWrite, Value: "$HOME/.zshrc"}}},
 		{"renameat", `renameat(5</tmp/x>, "a", 3</home/sandbox>, ".bashrc") = 0`,
-			[]Fact{{PersistenceWrite, "$HOME/.bashrc"}}},
+			[]Fact{{Type: PersistenceWrite, Value: "$HOME/.bashrc"}}},
 		{"renameat2", `renameat2(AT_FDCWD</work>, "a", 3</home/sandbox>, ".profile", RENAME_NOREPLACE) = 0`,
-			[]Fact{{PersistenceWrite, "$HOME/.profile"}}},
+			[]Fact{{Type: PersistenceWrite, Value: "$HOME/.profile"}}},
 		{"linkat", `linkat(5</tmp/x>, "a", 3</home/sandbox>, ".bashrc", 0) = 0`,
-			[]Fact{{PersistenceWrite, "$HOME/.bashrc"}}},
+			[]Fact{{Type: PersistenceWrite, Value: "$HOME/.bashrc"}}},
 		{"linkat by descriptor", `linkat(5</home/sandbox/.bashrc>, "", AT_FDCWD</work>, "copy", AT_EMPTY_PATH) = 0`,
-			[]Fact{{PersistenceWrite, "$HOME/.bashrc"}}},
+			[]Fact{{Type: PersistenceWrite, Value: "$HOME/.bashrc"}}},
 		// A relative symlink target is relative to the directory that holds the link.
 		{"symlinkat", `symlinkat(".profile", 3</home/sandbox>, "soft") = 0`,
-			[]Fact{{PersistenceWrite, "$HOME/.profile"}, {FileWriteOutside, "$HOME/soft"}}},
+			[]Fact{{Type: PersistenceWrite, Value: "$HOME/.profile"}, {Type: FileWriteOutside, Value: "$HOME/soft"}}},
 		{"symlink inside work", `symlink("../pkg/cli.js", "/work/node_modules/.bin/cli") = 0`, nil},
 		{"failed call still counts", `openat(3</home/sandbox>, ".aws/credentials", O_RDONLY) = -1 ENOENT (No such file or directory)`,
-			[]Fact{{FileReadSensitive, "$HOME/.aws/credentials"}}},
+			[]Fact{{Type: FileReadSensitive, Value: "$HOME/.aws/credentials"}}},
 		{"deleted directory", `openat(5</home/sandbox/gone>(deleted), "f", O_WRONLY|O_CREAT, 0666) = -1 ENOENT (No such file or directory)`,
-			[]Fact{{FileWriteOutside, "$HOME/gone/f"}}},
+			[]Fact{{Type: FileWriteOutside, Value: "$HOME/gone/f"}}},
 		{"AT_FDCWD annotation", `openat(AT_FDCWD</home/sandbox>, ".bashrc", O_WRONLY|O_APPEND) = 4</home/sandbox/.bashrc>`,
-			[]Fact{{PersistenceWrite, "$HOME/.bashrc"}}},
+			[]Fact{{Type: PersistenceWrite, Value: "$HOME/.bashrc"}}},
 		{"bad descriptor is not the working directory", `openat(999, ".bashrc", O_WRONLY) = -1 EBADF (Bad file descriptor)`, nil},
 		{"absolute path ignores the descriptor", `openat(3</home/sandbox>, "/work/out", O_WRONLY|O_CREAT, 0666) = 4</work/out>`, nil},
 		// Directory names that try to confuse the parser.
 		{"quote in directory", `openat(5</home/sandbox/q\"uote>, "f", O_WRONLY|O_CREAT, 0600) = 7</home/sandbox/q\"uote/f>`,
-			[]Fact{{FileWriteOutside, `$HOME/q"uote/f`}}},
+			[]Fact{{Type: FileWriteOutside, Value: `$HOME/q"uote/f`}}},
 		{"quotes and commas in directory", `openat(5</home/sandbox/x\", \"y>, "f", O_WRONLY|O_CREAT, 0600) = 7</home/sandbox/x\", \"y/f>`,
-			[]Fact{{FileWriteOutside, `$HOME/x", "y/f`}}},
+			[]Fact{{Type: FileWriteOutside, Value: `$HOME/x", "y/f`}}},
 		{"angle bracket in directory", `openat(5</home/sandbox/gt\76x>, "f", O_WRONLY|O_CREAT, 0600) = 7</home/sandbox/gt\76x/f>`,
-			[]Fact{{FileWriteOutside, `$HOME/gt>x/f`}}},
+			[]Fact{{Type: FileWriteOutside, Value: `$HOME/gt>x/f`}}},
 		{"result look-alike in directory", `openat(5</home/sandbox/a) = 0>, "f", O_WRONLY|O_CREAT, 0600) = 7</home/sandbox/a) = 0/f>`,
-			[]Fact{{FileWriteOutside, `$HOME/a) = 0/f`}}},
+			[]Fact{{Type: FileWriteOutside, Value: `$HOME/a) = 0/f`}}},
 		{"flag name in directory", `openat(5</home/sandbox/.ssh/O_CREAT>, "k", O_RDONLY) = 7</home/sandbox/.ssh/O_CREAT/k>`,
-			[]Fact{{FileReadSensitive, "$HOME/.ssh/O_CREAT/k"}}},
+			[]Fact{{Type: FileReadSensitive, Value: "$HOME/.ssh/O_CREAT/k"}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -77,7 +77,7 @@ func TestDirfdPathsResolveAgainstTheDescriptor(t *testing.T) {
 func TestExecveatNamesTheProgram(t *testing.T) {
 	wantFacts(t, extract(t, `1 execveat(8</usr/bin>, "id", ["fake0", "-u"], 0x1 /* 0 vars */, 0) = 0
 2 execveat(10</usr/bin/curl>, "", ["fake0", "-s"], 0x1 /* 0 vars */, AT_EMPTY_PATH) = 0
-`), Fact{ProcessExec, "id -u"}, Fact{ProcessExec, "curl -s"})
+`), Fact{Type: ProcessExec, Value: "id -u"}, Fact{Type: ProcessExec, Value: "curl -s"})
 }
 
 func TestOpenedResolvesDescriptorPaths(t *testing.T) {

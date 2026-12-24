@@ -57,7 +57,7 @@ func TestThreadNumberIsReleasedByExec(t *testing.T) {
 101 +++ exited with 0 +++
 100 <... vfork resumed>) = 6
 `)
-	if !slices.Contains(fs, Fact{PersistenceWrite, "$HOME/.bashrc"}) {
+	if !slices.Contains(fs, Fact{Type: PersistenceWrite, Value: "$HOME/.bashrc"}) {
 		t.Errorf("facts %v", fs)
 	}
 }

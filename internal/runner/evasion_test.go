@@ -49,7 +49,7 @@ func sandboxedFiles(t *testing.T, files map[string]string, unresolved func(call,
 	for name, body := range files {
 		write(name, body, 0o755)
 	}
-	if _, err := Run(context.Background(), Options{ProjectRoot: root, OutDir: out, ToolRoot: tool, TestCmd: cmd}); err != nil {
+	if _, err := Run(context.Background(), Options{ProjectRoot: root, OutDir: out, ToolRoot: tool, TestCmd: cmd, SkipInstallScripts: true}); err != nil {
 		t.Fatal(err)
 	}
 	var all strings.Builder

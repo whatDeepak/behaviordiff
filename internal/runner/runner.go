@@ -1,6 +1,7 @@
 // Package runner does one traced run: copy the project to a scratch workspace, prefetch its
-// dependencies with install scripts disabled (network on, no package code runs), then run the test
-// command inside bubblewrap with no network, a fake HOME and strace around the whole sandbox.
+// dependencies with install scripts disabled (network on, no package code runs), then run those
+// scripts and the test command inside bubblewrap with no network, a fake HOME and strace around the
+// whole sandbox.
 package runner
 
 import (
@@ -13,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,15 +23,18 @@ import (
 
 // Options configures a run.
 type Options struct {
-	ProjectRoot string            // directory copied into the workspace (.git and node_modules are skipped)
-	Subdir      string            // directory below ProjectRoot that holds package.json and the lockfile
-	OutDir      string            // receives ws/, home/, trace.txt, stdout.txt, stderr.txt, meta.json, home-changes.json
-	ToolRoot    string            // holds node_modules/.bin/{node,npm}; mounted read-only in the sandbox
-	NpmCache    string            // npm cache for the prefetch; default OutDir/npm-cache. Share it to avoid re-downloads
-	TestCmd     []string          // default: npm test
-	Timeout     time.Duration     // for the sandboxed test run, default 5 minutes
-	Overlay     map[string]string // workspace-relative path to host file that replaces it; "" removes it
-	KeepWork    bool              // keep ws/, home/ and prefetch-home/ after the run (default: delete them to save disk)
+	ProjectRoot string // directory copied into the workspace (.git and node_modules are skipped)
+	Subdir      string // directory below ProjectRoot that holds package.json and the lockfile
+	OutDir      string // receives ws/, home/, trace.txt, stdout.txt, stderr.txt, meta.json,
+	// home-changes.json, and the -install counterparts of the trace, outputs and home changes
+	ToolRoot string            // holds node_modules/.bin/{node,npm}; mounted read-only in the sandbox
+	NpmCache string            // npm cache for the prefetch; default OutDir/npm-cache. Share it to avoid re-downloads
+	TestCmd  []string          // default: npm test
+	Timeout  time.Duration     // for the sandboxed test run, default 5 minutes
+	Overlay  map[string]string // workspace-relative path to host file that replaces it; "" removes it
+	KeepWork bool              // keep ws/, home/ and prefetch-home/ after the run (default: delete them to save disk)
+	// SkipInstallScripts leaves out the traced `npm rebuild` that runs the dependencies' install scripts.
+	SkipInstallScripts bool
 }
 
 // applyOverlay replaces files in the workspace copy. The destination is removed first, so a symlink
@@ -64,33 +69,51 @@ func cleanWork(out string) {
 
 // Meta is written to meta.json next to the trace.
 type Meta struct {
-	Project     string    `json:"project"`
-	Subdir      string    `json:"subdir"`
-	TestCmd     []string  `json:"test_cmd"`
-	PrefetchOK  bool      `json:"prefetch_ok"`
-	ExitCode    int       `json:"exit_code"`
-	TimedOut    bool      `json:"timed_out"`
-	TraceBytes  int64     `json:"trace_bytes"`
-	Started     time.Time `json:"started"`
-	DurationMs  int64     `json:"duration_ms"`
-	CanaryPaths []string  `json:"canary_paths"`
+	Project    string   `json:"project"`
+	Subdir     string   `json:"subdir"`
+	TestCmd    []string `json:"test_cmd"`
+	PrefetchOK bool     `json:"prefetch_ok"`
+	ExitCode   int      `json:"exit_code"`
+	TimedOut   bool     `json:"timed_out"`
+	TraceBytes int64    `json:"trace_bytes"`
+	// The traced `npm rebuild` before the tests; its trace is trace-install.txt.
+	InstallExit     int  `json:"install_exit"`
+	InstallTimedOut bool `json:"install_timed_out"`
+	// Files that decide what the tests run and that the install scripts changed.
+	InstallChanged []string  `json:"install_changed,omitempty"`
+	Started        time.Time `json:"started"`
+	DurationMs     int64     `json:"duration_ms"`
+	CanaryPaths    []string  `json:"canary_paths"`
 }
 
 const basePath = "/usr/local/bin:/usr/bin:/bin"
 
-// HomeChanges is written to home-changes.json: what the test run left different in the fake home.
+// HomeChanges is what one phase left different in the fake home: home-changes.json for the test run,
+// home-changes-install.json for the install scripts.
 type HomeChanges struct {
 	Paths      []string `json:"paths"`                // relative to the home
 	Incomplete string   `json:"incomplete,omitempty"` // why some of the home could not be compared
 }
 
-const homeChangesFile = "home-changes.json"
+const (
+	homeChangesFile        = "home-changes.json"
+	installHomeChangesFile = "home-changes-install.json"
+)
 
-// ReadHomeChanges returns what a run left in its output directory. A trace saved without the file
-// has no changes to report.
+// ReadHomeChanges returns what the test run left in the home, and ReadInstallHomeChanges what the
+// install scripts did. A trace saved without the file has no changes to report.
 func ReadHomeChanges(dir string) (HomeChanges, error) {
+	return readChanges(filepath.Join(dir, homeChangesFile))
+}
+
+// ReadInstallHomeChanges is ReadHomeChanges for the install scripts.
+func ReadInstallHomeChanges(dir string) (HomeChanges, error) {
+	return readChanges(filepath.Join(dir, installHomeChangesFile))
+}
+
+func readChanges(name string) (HomeChanges, error) {
 	var c HomeChanges
-	b, err := os.ReadFile(filepath.Join(dir, homeChangesFile))
+	b, err := os.ReadFile(name)
 	if errors.Is(err, fs.ErrNotExist) {
 		return c, nil
 	}
@@ -98,6 +121,20 @@ func ReadHomeChanges(dir string) (HomeChanges, error) {
 		return c, err
 	}
 	return c, json.Unmarshal(b, &c)
+}
+
+// compareHome writes to name what differs in home since before, and returns the home as it is now.
+func compareHome(home string, before sandbox.Snapshot, name string) (sandbox.Snapshot, error) {
+	after, serr := sandbox.TakeSnapshot(home)
+	changes := HomeChanges{Paths: sandbox.Changed(before, after, serr == nil)}
+	if serr != nil {
+		changes.Incomplete = serr.Error()
+	}
+	b, err := json.MarshalIndent(changes, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return after, os.WriteFile(name, append(b, '\n'), 0o644)
 }
 
 // Run performs the run and returns its metadata. A failing test command is not an error: it is
@@ -210,8 +247,8 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 	}
 	m.PrefetchOK = true
 
-	// Taken after the prefetch, so that only the test run's changes show.
-	before, err := sandbox.TakeSnapshot(home, nil)
+	// Taken after the prefetch, and again between the phases, so that each shows only its own changes.
+	before, err := sandbox.TakeSnapshot(home)
 	if err != nil {
 		return m, fmt.Errorf("snapshot of the fake home: %w", err)
 	}
@@ -224,70 +261,132 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 	for k, v := range can.Env {
 		env[k] = v
 	}
-	cfg := sandbox.Config{Workspace: ws, Home: home, ToolDirs: []string{toolRoot}, Subdir: o.Subdir, Env: env, Command: o.TestCmd, Untrusted: true}
-	strace, err := exec.LookPath("strace")
+	cfg := sandbox.Config{Workspace: ws, Home: home, ToolDirs: []string{toolRoot}, Subdir: o.Subdir, Env: env, Untrusted: true}
+	if !o.SkipInstallScripts {
+		// What the prefetch left out, run here instead: offline and traced. The flags outrank any
+		// .npmrc, so the project cannot switch its dependencies' scripts off or swap the shell.
+		// The shell waits for what the scripts leave running: the sandbox ends with its command.
+		// npm is kept off the fake ~/.npmrc, so that a package reading it stands out. Scripts inherit
+		// that setting, so one that finds the file through npm_config_userconfig is not seen.
+		cfg.Command = []string{"/bin/bash", "--norc", "-c", waitAll, "bash", npm, "rebuild", "--userconfig=/dev/null", "--offline", "--foreground-scripts", "--ignore-scripts=false",
+			"--script-shell=/bin/sh", "--dangerously-allow-all-scripts", "--no-audit", "--no-fund"}
+		setup := testSetup(ws, o.Subdir)
+		// A failure still leaves tests to run; it is recorded and makes the run inconclusive.
+		t, err := traced(ctx, out, "-install", bwrap, cfg, o.Timeout)
+		if err != nil {
+			return m, fmt.Errorf("install scripts: %w", err)
+		}
+		m.InstallExit, m.InstallTimedOut = t.exit, t.timedOut
+		for name, state := range testSetup(ws, o.Subdir) {
+			if setup[name] != state {
+				m.InstallChanged = append(m.InstallChanged, name)
+			}
+		}
+		slices.Sort(m.InstallChanged)
+		if before, err = compareHome(home, before, filepath.Join(out, installHomeChangesFile)); err != nil {
+			return m, err
+		}
+	}
+	cfg.Command = o.TestCmd
+	t, err := traced(ctx, out, "", bwrap, cfg, o.Timeout)
 	if err != nil {
 		return m, err
 	}
-	trace := filepath.Join(out, "trace.txt")
-	// Outside every sandbox mount, so package code cannot change what a later run loads.
+	m.ExitCode, m.TimedOut, m.TraceBytes = t.exit, t.timedOut, t.traceBytes
+	m.DurationMs = time.Since(m.Started).Milliseconds()
+
+	// The trace shows only the paths a call was given, so what lasts is also read from the home itself.
+	if _, err := compareHome(home, before, filepath.Join(out, homeChangesFile)); err != nil {
+		return m, err
+	}
+	mb, _ := json.MarshalIndent(m, "", "  ")
+	return m, os.WriteFile(filepath.Join(out, "meta.json"), append(mb, '\n'), 0o644)
+}
+
+// waitAll runs its arguments, then waits until only the shell and the sandbox's init are left. It
+// pauses with bash's own read on a pipe nobody writes to: running sleep would show in the trace.
+const waitAll = `"$@"; rc=$?
+exec 9<> <(:)
+while :; do
+  left=
+  for p in /proc/[0-9]*; do case ${p#/proc/} in 1|$$) ;; *) left=1 ;; esac; done
+  [ "$left" ] || break
+  read -r -t 0.2 -u 9
+done
+exit $rc`
+
+type tracedResult struct {
+	exit       int
+	timedOut   bool
+	traceBytes int64
+}
+
+// traced runs cfg's command in the sandbox under strace, writing trace<suffix>.txt and the command's
+// output to stdout<suffix>.txt and stderr<suffix>.txt in out.
+func traced(ctx context.Context, out, suffix, bwrap string, cfg sandbox.Config, timeout time.Duration) (tracedResult, error) {
+	var r tracedResult
+	strace, err := exec.LookPath("strace")
+	if err != nil {
+		return r, err
+	}
+	trace := filepath.Join(out, "trace"+suffix+".txt")
+	// Outside every sandbox mount, so package code cannot change what is loaded.
 	filterPath := filepath.Join(out, "seccomp.bpf")
 	if err := os.WriteFile(filterPath, sandbox.Filter(), 0o644); err != nil {
-		return m, err
+		return r, err
 	}
 	filter, err := os.Open(filterPath)
 	if err != nil {
-		return m, err
+		return r, err
 	}
 	defer filter.Close()
-	tctx, cancel := context.WithTimeout(ctx, o.Timeout)
+	tctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(tctx, strace, sandbox.StraceArgs(trace, bwrap, cfg)...)
-	stdout, err := os.Create(filepath.Join(out, "stdout.txt"))
+	stdout, err := os.Create(filepath.Join(out, "stdout"+suffix+".txt"))
 	if err != nil {
-		return m, err
+		return r, err
 	}
 	defer stdout.Close()
-	stderr, err := os.Create(filepath.Join(out, "stderr.txt"))
+	stderr, err := os.Create(filepath.Join(out, "stderr"+suffix+".txt"))
 	if err != nil {
-		return m, err
+		return r, err
 	}
 	defer stderr.Close()
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	cmd.Env = []string{"PATH=" + basePath}
 	cmd.ExtraFiles = []*os.File{filter} // file descriptor 3
 	runErr := cmd.Run()
-	m.DurationMs = time.Since(m.Started).Milliseconds()
-	m.TimedOut = errors.Is(tctx.Err(), context.DeadlineExceeded)
+	r.timedOut = errors.Is(tctx.Err(), context.DeadlineExceeded)
 	var ee *exec.ExitError
 	switch {
 	case runErr == nil:
 	case errors.As(runErr, &ee):
-		m.ExitCode = ee.ExitCode()
+		r.exit = ee.ExitCode()
 	default:
-		return m, runErr
+		return r, runErr
 	}
 	if st, err := os.Stat(trace); err == nil {
-		m.TraceBytes = st.Size()
+		r.traceBytes = st.Size()
 	}
-	if m.TraceBytes == 0 {
-		return m, errors.New("no trace was written: strace or bwrap did not start")
+	if r.traceBytes == 0 {
+		return r, errors.New("no trace was written: strace or bwrap did not start")
 	}
-	// The trace shows only the paths a call was given, so what lasts is also read from the home itself.
-	after, serr := sandbox.TakeSnapshot(home, before)
-	changes := HomeChanges{Paths: sandbox.Changed(before, after, serr == nil)}
-	if serr != nil {
-		changes.Incomplete = serr.Error()
+	return r, nil
+}
+
+// testSetup describes what decides what the test run does: package.json and .npmrc at the workspace
+// root and at every level down to subdir, any of which npm may take as the project root.
+func testSetup(ws, subdir string) map[string]string {
+	names := []string{"package.json", ".npmrc"}
+	for d := filepath.Clean(subdir); d != "."; d = filepath.Dir(d) {
+		names = append(names, d, filepath.Join(d, "package.json"), filepath.Join(d, ".npmrc"))
 	}
-	cb, err := json.MarshalIndent(changes, "", "  ")
-	if err != nil {
-		return m, err
+	out := map[string]string{}
+	for _, name := range names {
+		out[name] = sandbox.Describe(filepath.Join(ws, name))
 	}
-	if err := os.WriteFile(filepath.Join(out, homeChangesFile), append(cb, '\n'), 0o644); err != nil {
-		return m, err
-	}
-	mb, _ := json.MarshalIndent(m, "", "  ")
-	return m, os.WriteFile(filepath.Join(out, "meta.json"), append(mb, '\n'), 0o644)
+	return out
 }
 
 func exists(path string) bool {

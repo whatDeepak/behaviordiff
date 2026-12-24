@@ -21,7 +21,7 @@ func TestSnapshotReportsWhatChanged(t *testing.T) {
 		must(write(at(p), "abc", 0o644))
 	}
 	must(os.Symlink("same", at("link")))
-	before, err := TakeSnapshot(home, nil)
+	before, err := TakeSnapshot(home)
 	must(err)
 
 	must(os.WriteFile(at("edited"), []byte("abd"), 0o644))
@@ -37,7 +37,7 @@ func TestSnapshotReportsWhatChanged(t *testing.T) {
 	must(write(at(".npm/log"), "x", 0o644))
 	must(os.Mkdir(at("empty"), 0o755))
 
-	after, err := TakeSnapshot(home, before)
+	after, err := TakeSnapshot(home)
 	must(err)
 	want := []string{"edited", "gone", "grown", "link", "linked", "mode", "new/deep", "pipe"}
 	if got := Changed(before, after, true); !slices.Equal(got, want) {
@@ -50,7 +50,7 @@ func TestSnapshotSaysWhenItIsIncomplete(t *testing.T) {
 	if err := write(filepath.Join(home, "hidden/.bashrc"), "x", 0o644); err != nil {
 		t.Fatal(err)
 	}
-	before, err := TakeSnapshot(home, nil)
+	before, err := TakeSnapshot(home)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func TestSnapshotSaysWhenItIsIncomplete(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.Chmod(filepath.Join(home, "hidden"), 0o755)
-	after, err := TakeSnapshot(home, before)
+	after, err := TakeSnapshot(home)
 	if os.Geteuid() != 0 && err == nil {
 		t.Error("an unreadable folder was not reported")
 	}
@@ -91,5 +91,56 @@ func TestHashingNeverFollowsALinkOrBlocks(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatalf("hashing %s did not return", p)
 		}
+	}
+}
+
+// A script can leave a huge sparse file behind; describing it must not read it all.
+func TestDescribeDoesNotReadHugeFiles(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "f")
+	if err := os.WriteFile(p, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(p, 1<<40); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan string, 1)
+	go func() { done <- Describe(p) }()
+	select {
+	case got := <-done:
+		if got == "" {
+			t.Error("reported absent")
+		}
+	case <-time.After(2 * time.Second):
+		t.Error("still reading")
+	}
+}
+
+// A file too large to hash, rewritten without changing its size, is still a change.
+func TestSnapshotSeesALargeFileRewritten(t *testing.T) {
+	home := t.TempDir()
+	p := filepath.Join(home, "big")
+	if err := write(p, "", 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(p, maxHashed+1); err != nil {
+		t.Fatal(err)
+	}
+	before, err := TakeSnapshot(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(50 * time.Millisecond) // past the file system's clock step
+	f, err := os.OpenFile(p, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.WriteString("x")
+	f.Close()
+	after, err := TakeSnapshot(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := Changed(before, after, true); !slices.Equal(got, []string{"big"}) {
+		t.Errorf("got %q", got)
 	}
 }

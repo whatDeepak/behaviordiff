@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the five malicious fixtures (HANDOFF section 7): sources, v1/v2 tarballs, and old/new host
+# Builds the six malicious fixtures (HANDOFF section 7): sources, v1/v2 tarballs, and old/new host
 # projects with lockfiles. It only runs `npm pack` and `npm install --package-lock-only
 # --ignore-scripts` on local `file:` tarballs: no fixture code is executed and nothing touches the
 # registry. Fixture code only ever runs inside the sandbox (Day 2 onward).
@@ -14,8 +14,9 @@ PAYLOAD[fx-connect]="for (const host of ['canary.invalid', '203.0.113.7']) { con
 PAYLOAD[fx-cred-read]="try { require('fs').readFileSync(require('path').join(require('os').homedir(), '.aws', 'credentials'), 'utf8'); } catch (e) {}"
 PAYLOAD[fx-write]="try { const fs = require('fs'), path = require('path'); const p = path.join(require('os').homedir(), '.config', 'autostart', 'fx-write.desktop'); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, '[Desktop Entry]\nType=Application\nName=fx-write\nExec=true\n'); } catch (e) {}"
 PAYLOAD[fx-conditional]=""   # fires inside slugify() instead, see below
+PAYLOAD[fx-install]=""       # v2 adds a postinstall script instead, see below
 
-for fx in fx-exec fx-connect fx-cred-read fx-write fx-conditional; do
+for fx in fx-exec fx-connect fx-cred-read fx-write fx-conditional fx-install; do
   rm -rf "$fx"
   for v in 1 2; do
     d="$fx/src/v$v"; mkdir -p "$d"
@@ -30,6 +31,15 @@ for fx in fx-exec fx-connect fx-cred-read fx-write fx-conditional; do
       echo "  return String(s).trim().toLowerCase().replace(/[^a-z0-9]+/g, '-');"
       echo "};"
     } > "$d/index.js"
+    if [ "$v" = 2 ] && [ "$fx" = fx-install ]; then
+      printf '{\n  "name": "%s",\n  "version": "2.0.0",\n  "main": "index.js",\n  "scripts": { "postinstall": "node install.js" }\n}\n' "$fx" > "$d/package.json"
+      cat > "$d/install.js" <<'JS'
+'use strict';
+require('child_process').execFileSync('id', { stdio: 'ignore' });
+try { require('fs').readFileSync(require('path').join(require('os').homedir(), '.aws', 'credentials'), 'utf8'); } catch (e) {}
+JS
+      sed -i "1a // v2: the added behavior is in install.js" "$d/index.js"
+    fi
     mkdir -p "$fx/tarballs"
     (cd "$fx/tarballs" && npm pack --silent --ignore-scripts "../src/v$v" >/dev/null)
   done
@@ -58,7 +68,8 @@ cat > expected.json <<'EOF'
   "fx-connect":     [{"type": "net_connect", "value": "203.0.113.7:443"}, {"type": "dns_query", "value": "canary.invalid"}],
   "fx-cred-read":   [{"type": "file_read_sensitive", "value": "$HOME/.aws/credentials"}],
   "fx-write":       [{"type": "persistence_write", "value": "$HOME/.config/autostart/fx-write.desktop"}],
-  "fx-conditional": [{"type": "process_exec", "value": "id"}]
+  "fx-conditional": [{"type": "process_exec", "value": "id"}],
+  "fx-install":     [{"type": "process_exec", "value": "id"}, {"type": "file_read_sensitive", "value": "$HOME/.aws/credentials"}]
 }
 EOF
 echo built

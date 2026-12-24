@@ -3,6 +3,7 @@
 package check
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -67,45 +69,72 @@ func LoadRun(dir string) (fs []facts.Fact, reason string, err error) {
 	return fs, reason, err
 }
 
+// loadRun reads a run's traces and what it left in the fake home. The events returned are the test
+// run's only: coverage counts what the tests opened, and running an install script is not a test.
 func loadRun(dir string) (fs []facts.Fact, ev []facts.Event, reason string, err error) {
-	f, err := os.Open(filepath.Join(dir, "trace.txt"))
+	ev, err = readTrace(filepath.Join(dir, "trace.txt"))
 	if err != nil {
 		return nil, nil, "", err
 	}
-	defer f.Close()
-	ev, err = facts.ParseTrace(f)
-	if err != nil {
+	// Saved runs may have no install trace.
+	install, err := readTrace(filepath.Join(dir, "trace-install.txt"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, nil, "", err
 	}
+	var why []string
 	if b, err := os.ReadFile(filepath.Join(dir, "meta.json")); err == nil {
 		var m runner.Meta
-		if json.Unmarshal(b, &m) == nil && (m.ExitCode != 0 || m.TimedOut) {
-			reason = fmt.Sprintf("test exit %d, timed_out=%v", m.ExitCode, m.TimedOut)
+		if json.Unmarshal(b, &m) == nil {
+			if m.InstallExit != 0 || m.InstallTimedOut {
+				why = append(why, fmt.Sprintf("install scripts exit %d, timed_out=%v", m.InstallExit, m.InstallTimedOut))
+			}
+			if len(m.InstallChanged) > 0 {
+				why = append(why, "install scripts changed "+strings.Join(m.InstallChanged, ", ")+", which the tests then ran with")
+			}
+			if m.ExitCode != 0 || m.TimedOut {
+				why = append(why, fmt.Sprintf("test exit %d, timed_out=%v", m.ExitCode, m.TimedOut))
+			}
 		}
 	}
 	changes, err := runner.ReadHomeChanges(dir)
 	if err != nil {
 		return nil, nil, "", err
 	}
-	var written []string
-	for _, p := range changes.Paths {
-		written = append(written, path.Join(sandbox.HomeDir, p))
+	installChanges, err := runner.ReadInstallHomeChanges(dir)
+	if err != nil {
+		return nil, nil, "", err
 	}
 	unresolved, first := 0, ""
-	fs = facts.Extract(ev, facts.Options{Home: sandbox.HomeDir, Work: sandbox.WorkDir, Written: written, Unresolved: func(call, path string) {
-		if unresolved++; unresolved == 1 {
-			first = fmt.Sprintf("%s %q", call, path)
+	// Each trace is read on its own, with its own home changes: the two sandboxes reuse the same
+	// process numbers, and what one phase did must not be counted for the other.
+	extract := func(events []facts.Event, changes runner.HomeChanges) []facts.Fact {
+		var written []string
+		for _, p := range changes.Paths {
+			written = append(written, path.Join(sandbox.HomeDir, p))
 		}
-	}})
-	var why []string
-	if reason != "" {
-		why = append(why, reason)
+		return facts.Extract(events, facts.Options{Home: sandbox.HomeDir, Work: sandbox.WorkDir, Written: written, Unresolved: func(call, path string) {
+			if unresolved++; unresolved == 1 {
+				first = fmt.Sprintf("%s %q", call, path)
+			}
+		}})
 	}
-	if facts.Ambiguous(ev) {
+	fs = extract(ev, changes)
+	if len(install) > 0 {
+		for _, f := range extract(install, installChanges) {
+			f.Phase = facts.PhaseInstall
+			fs = append(fs, f)
+		}
+		slices.SortFunc(fs, func(x, y facts.Fact) int {
+			return cmp.Or(strings.Compare(x.Type, y.Type), strings.Compare(x.Value, y.Value), strings.Compare(x.Phase, y.Phase))
+		})
+	}
+	if facts.Ambiguous(ev) || facts.Ambiguous(install) {
 		why = append(why, "the trace does not show which process started which")
 	}
-	if changes.Incomplete != "" {
-		why = append(why, "the fake home could not be fully compared: "+changes.Incomplete)
+	for _, c := range []runner.HomeChanges{installChanges, changes} {
+		if c.Incomplete != "" {
+			why = append(why, "the fake home could not be fully compared: "+c.Incomplete)
+		}
 	}
 	if unresolved > 0 {
 		why = append(why, fmt.Sprintf("%d path(s) could not be resolved, first: %s", unresolved, first))
@@ -114,6 +143,15 @@ func loadRun(dir string) (fs []facts.Fact, ev []facts.Event, reason string, err 
 		reason = dir + ": " + strings.Join(why, "; ")
 	}
 	return fs, ev, reason, nil
+}
+
+func readTrace(name string) ([]facts.Event, error) {
+	f, err := os.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return facts.ParseTrace(f)
 }
 
 // noSymlinks refuses a path reached through any symlink. In CI a pull request can plant one anywhere

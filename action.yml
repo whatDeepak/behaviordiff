@@ -24,6 +24,9 @@ inputs:
     default: "5"
   jobs:
     default: "1"
+  install-scripts:
+    description: Run the dependencies' install scripts, traced and offline, before the tests.
+    default: "true"
   comment:
     description: Post the report as a pull request comment (needs pull-requests write).
     default: "true"
@@ -79,6 +82,7 @@ runs:
         BD_TEST_COMMAND: ${{ inputs.test-command }}
         BD_RUNS: ${{ inputs.runs }}
         BD_JOBS: ${{ inputs.jobs }}
+        BD_INSTALL_SCRIPTS: ${{ inputs.install-scripts }}
         BD_PR_BASE: ${{ github.event.pull_request.base.sha }}
         BD_PR_HEAD: ${{ github.event.pull_request.head.sha }}
       run: bash "$GITHUB_ACTION_PATH/action/run.sh"
