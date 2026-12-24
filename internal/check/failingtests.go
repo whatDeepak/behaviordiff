@@ -61,9 +61,13 @@ func readTestRun(dir string, exit int, ev []facts.Event) testRun {
 }
 
 // sameFailure reports whether every run of both sides failed with the same exit code and totals, and
-// the new side still opened every file of the project that the old side always did.
+// every new run still opened each file of the project that the old side always did. Without totals
+// nothing tells a test that fails from a package that no longer loads.
 func sameFailure(tests [2][]testRun) bool {
 	first := tests[0][0]
+	if first.totals == "" {
+		return false
+	}
 	for _, side := range tests {
 		for _, r := range side {
 			if r.exit == 0 || r.exit != first.exit || r.totals != first.totals {
@@ -71,15 +75,9 @@ func sameFailure(tests [2][]testRun) bool {
 			}
 		}
 	}
-	reached := map[string]bool{}
-	for _, r := range tests[1] {
-		for _, f := range r.files {
-			reached[f] = true
-		}
-	}
 	for _, f := range first.files {
-		always := !slices.ContainsFunc(tests[0], func(r testRun) bool { return !slices.Contains(r.files, f) })
-		if always && !reached[f] {
+		missing := func(r testRun) bool { return !slices.Contains(r.files, f) }
+		if !slices.ContainsFunc(tests[0], missing) && slices.ContainsFunc(tests[1], missing) {
 			return false
 		}
 	}

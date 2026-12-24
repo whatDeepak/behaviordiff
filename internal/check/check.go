@@ -161,11 +161,7 @@ func loadRun(dir string) (fs []facts.Fact, ev, loaded []facts.Event, failed map[
 			f.Phase = facts.PhaseInstall
 			fs = append(fs, f)
 		}
-		for _, f := range extract(loaded, loadChanges) {
-			// The loader starts a process for each package; that is this tool's doing, not theirs.
-			if f.Type == facts.ProcessExec && strings.HasPrefix(f.Value, "node "+sandbox.Loader+"/load.js") {
-				continue
-			}
+		for _, f := range extract(facts.WithoutSpawns(loaded, sandbox.Loader+"/load.js"), loadChanges) {
 			f.Phase = facts.PhaseLoad
 			fs = append(fs, f)
 		}
@@ -541,7 +537,10 @@ func Run(ctx context.Context, o Options) (Report, error) {
 			tests[n] = append(tests[n], readTestRun(dir, exit, ev))
 			if s.name == "new" {
 				opened = append(opened, facts.Opened(ev, sandbox.WorkDir)...)
-				onLoad = append(onLoad, facts.Opened(loaded, sandbox.WorkDir)...)
+				onLoad = append(onLoad, facts.Looked(loaded, "/bdiff-loaded")...)
+				for _, k := range facts.Looked(loaded, "/bdiff-hung") {
+					reasons = append(reasons, fmt.Sprintf("%s: loading %s did not finish, so what it does later was not seen", dir, k))
+				}
 			}
 			if reason != "" {
 				reasons = append(reasons, reason)
@@ -553,8 +552,8 @@ func Run(ctx context.Context, o Options) (Report, error) {
 	rep.TestsFailed, reasons = note, append(reasons, more...)
 	root := path.Join(sandbox.WorkDir, o.Runner.Subdir)
 	rep.Coverage = cover(o.Base, o.Head, opened, root)
-	for _, k := range cover(o.Base, o.Head, onLoad, root).Opened {
-		if !slices.Contains(rep.Coverage.Opened, k) {
+	for _, k := range rep.Coverage.Changed {
+		if slices.Contains(onLoad, k) && !slices.Contains(rep.Coverage.Opened, k) {
 			rep.Coverage.Loaded = append(rep.Coverage.Loaded, k)
 		}
 	}

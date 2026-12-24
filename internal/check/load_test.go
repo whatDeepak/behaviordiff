@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/whatDeepak/behaviordiff/internal/facts"
@@ -87,14 +88,26 @@ func TestChangedPackagesAreLoaded(t *testing.T) {
 		return `{"name":"` + name + `","version":"` + version + `"` + rest + `}`
 	}
 	const exec = `require('child_process').execFileSync('id');`
+	const dualExports = `,"exports":{"import":"./i.mjs","require":"./r.cjs"}`
 	old := lockSide(t, dir, "old", map[string]pkg{
 		"onload": {"package.json": manifest("onload", "1.0.0", ""), "index.js": ``},
 		"esm":    {"package.json": manifest("esm", "1.0.0", `,"type":"module","exports":{"import":"./m.js"}`), "m.js": ``},
 		"tool":   {"package.json": manifest("tool", "1.0.0", `,"bin":{"tool":"t.js"}`), "t.js": "#!/usr/bin/env node\n"},
 		"quits":  {"package.json": manifest("quits", "1.0.0", ""), "index.js": ``},
+		// Named like one of Node's own modules.
+		"punycode": {"package.json": manifest("punycode", "1.0.0", ""), "index.js": ``},
+		"dual":     {"package.json": manifest("dual", "1.0.0", dualExports), "r.cjs": ``, "i.mjs": ``},
+		"shell":    {"package.json": manifest("shell", "1.0.0", `,"bin":{"shell":"x.sh"}`), "x.sh": "#!/bin/sh\n"},
 	})
 	new := lockSide(t, dir, "new", map[string]pkg{
-		"onload": {"package.json": manifest("onload", "1.0.1", ""), "index.js": exec},
+		// A process that looks like the loader's own is still the package's doing.
+		"onload": {"package.json": manifest("onload", "1.0.1", ""), "index.js": exec +
+			`require('child_process').spawnSync(process.execPath, ['/bdiff/load/load.js', '--load', 'nothing']);`},
+		"punycode": {"package.json": manifest("punycode", "1.0.1", ""), "index.js": `require('child_process').execFileSync('uname')`},
+		"dual": {"package.json": manifest("dual", "1.0.1", dualExports), "r.cjs": ``,
+			"i.mjs": `import {execFileSync} from 'child_process'; execFileSync('hostname');`},
+		// Nothing of this one can be run: it has not been checked.
+		"shell": {"package.json": manifest("shell", "1.0.1", `,"bin":{"shell":"x.sh"}`), "x.sh": "#!/bin/sh\nid\n"},
 		"esm": {"package.json": manifest("esm", "1.0.1", `,"type":"module","exports":{"import":"./m.js"}`),
 			"m.js": `import {execFileSync} from 'child_process'; execFileSync('whoami');`},
 		"tool": {"package.json": manifest("tool", "1.0.1", `,"bin":{"tool":"t.js"}`),
@@ -120,13 +133,18 @@ func TestChangedPackagesAreLoaded(t *testing.T) {
 		}
 		want := []facts.Fact{
 			{Type: facts.FileReadSensitive, Value: "$HOME/.aws/credentials", Phase: facts.PhaseLoad},
+			{Type: facts.ProcessExec, Value: "hostname", Phase: facts.PhaseLoad},
 			{Type: facts.ProcessExec, Value: "id", Phase: facts.PhaseLoad},
+			{Type: facts.ProcessExec, Value: "node /bdiff/load/load.js --load nothing", Phase: facts.PhaseLoad},
+			{Type: facts.ProcessExec, Value: "uname", Phase: facts.PhaseLoad},
 			{Type: facts.ProcessExec, Value: "whoami", Phase: facts.PhaseLoad},
 		}
-		if !slices.Equal(rep.Added, want) || rep.Inconclusive {
+		// "hangs" never finishes, so what it would do later was not seen.
+		if !slices.Equal(rep.Added, want) || !rep.Inconclusive || len(rep.Reasons) != 1 || !strings.Contains(rep.Reasons[0], "node_modules/hangs") {
 			t.Errorf("added %v, want %v; reasons %v", rep.Added, want, rep.Reasons)
 		}
-		all := []string{"node_modules/added", "node_modules/esm", "node_modules/hangs", "node_modules/onload", "node_modules/quits", "node_modules/tool"}
+		// "quits" stops with an error and "shell" cannot be run.
+		all := []string{"node_modules/added", "node_modules/dual", "node_modules/esm", "node_modules/hangs", "node_modules/onload", "node_modules/punycode", "node_modules/tool"}
 		if len(rep.Coverage.Opened) != 0 || !slices.Equal(rep.Coverage.Loaded, all) {
 			t.Errorf("opened %v, loaded %v", rep.Coverage.Opened, rep.Coverage.Loaded)
 		}

@@ -18,11 +18,16 @@ const read = (dir) => {
   }
 };
 
-const child = (args) => new Promise((done) => {
+// A path looked up under one of these is how this script tells the trace what happened: nothing
+// exists there, and the sandbox root cannot be written to.
+const note = (dir, what) => fs.existsSync(`${dir}/${what}`);
+
+const child = (args, what) => new Promise((done) => {
   // Its own process group, so that a hang is killed with everything it started. What a package
   // leaves running after it ends by itself is left alone: the sandbox waits for it.
   const c = spawn(process.execPath, [__filename, ...args], { stdio: 'ignore', detached: true });
   const timer = setTimeout(() => {
+    note('/bdiff-hung', what);
     try {
       process.kill(-c.pid, 'SIGKILL');
     } catch {}
@@ -49,49 +54,70 @@ async function all() {
   for (const key of JSON.parse(fs.readFileSync(path.join(__dirname, 'list.json')))) {
     const pkg = read(key);
     if (!pkg) continue; // not installed on this side
-    await child(['--load', key]);
+    await child(['--load', key], key);
     const bins = typeof pkg.bin === 'string' ? [pkg.bin] : Object.values(pkg.bin || {});
     for (const bin of bins) {
       const file = path.resolve(key, String(bin));
-      if (forNode(file)) await child(['--bin', file]);
+      if (forNode(file)) await child(['--bin', file, key], key);
     }
   }
 }
 
-// entry is what `import` of the package's name would open.
-const entry = (e) => {
+// entry is what Node would open for the package's name under the given conditions.
+const entry = (e, conditions) => {
   if (typeof e === 'string') return e;
-  if (Array.isArray(e)) return entry(e[0]);
+  if (Array.isArray(e)) return entry(e[0], conditions);
   if (!e) return undefined;
-  if (e['.'] !== undefined) return entry(e['.']);
+  if (e['.'] !== undefined) return entry(e['.'], conditions);
   for (const [condition, value] of Object.entries(e)) {
-    if (['node', 'import', 'require', 'default'].includes(condition)) return entry(value);
+    if (conditions.includes(condition)) {
+      const found = entry(value, conditions);
+      if (found) return found;
+    }
   }
   return undefined;
 };
 
+// load runs what `require` and what `import` of the package give, and fails if neither has anything.
 async function load(key) {
   const at = key.lastIndexOf('node_modules/') + 'node_modules/'.length;
+  let name = key.slice(at);
   const require_ = Module.createRequire(path.resolve(key.slice(0, at), 'load.js'));
+  const pkg = read(key) || {};
+  const imported = entry(pkg.exports, ['node', 'import', 'default']);
+  let required;
   try {
-    require_(key.slice(at));
+    required = require_.resolve(name);
+    if (!path.isAbsolute(required)) {
+      name += '/'; // named like one of Node's own modules, which would be given instead
+      required = require_.resolve(name);
+    }
+    require_(name);
   } catch (e) {
     // Only for `import`, or with a top-level await, which `require` cannot take.
-    const file = entry((read(key) || {}).exports);
-    if (file && /^ERR_(PACKAGE_PATH_NOT_EXPORTED|REQUIRE_)/.test(e.code)) {
-      await import(pathToFileURL(path.resolve(key, file)).href);
-    } else {
-      throw e;
-    }
+    if (!/^ERR_(PACKAGE_PATH_NOT_EXPORTED|REQUIRE_)/.test(e.code)) throw e;
+    const file = imported ? path.resolve(key, imported) : required;
+    if (!file) throw e;
+    await import(pathToFileURL(file).href);
+    return;
+  }
+  if (imported && path.resolve(key, imported) !== required) {
+    await import(pathToFileURL(path.resolve(key, imported)).href);
   }
 }
 
-const [mode, target] = process.argv.slice(2);
+const [mode, target, key] = process.argv.slice(2);
 if (mode === '--load') {
-  load(target).catch(() => {
-    process.exitCode = 1;
-  });
+  load(target).then(
+    () => note('/bdiff-loaded', target),
+    () => {
+      process.exitCode = 1;
+    },
+  );
 } else if (mode === '--bin') {
+  process.on('exit', (code) => {
+    if (code === 0) note('/bdiff-loaded', key);
+  });
   process.argv = [process.execPath, target, '--help'];
   Module.runMain();
 } else {

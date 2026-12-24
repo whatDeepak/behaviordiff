@@ -14,7 +14,7 @@ import (
 type Coverage struct {
 	Changed []string // lockfile entries that are new or differ
 	Opened  []string // those with a file opened or executed in some new run
-	Loaded  []string // changed packages no test opened, read when loaded directly
+	Loaded  []string // changed packages no test opened, run when loaded directly
 	Removed int      // entries only in the base lockfile
 	Unknown bool     // a lockfile has no "packages" map, so nothing above is filled in
 	removed []string // the keys counted in Removed
