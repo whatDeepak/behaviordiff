@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"behaviordiff/internal/runner"
+	"github.com/whatDeepak/behaviordiff/internal/runner"
 )
 
 func lockfile(entries string) string {

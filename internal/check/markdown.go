@@ -7,7 +7,7 @@ import (
 	"strings"
 	"unicode"
 
-	"behaviordiff/internal/facts"
+	"github.com/whatDeepak/behaviordiff/internal/facts"
 )
 
 const (

@@ -4,31 +4,44 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"time"
 
-	"behaviordiff/internal/check"
-	"behaviordiff/internal/facts"
-	"behaviordiff/internal/runner"
+	"github.com/whatDeepak/behaviordiff/internal/check"
+	"github.com/whatDeepak/behaviordiff/internal/facts"
+	"github.com/whatDeepak/behaviordiff/internal/runner"
 )
 
-const version = "0.0.0-spike"
+// version is stamped by release builds: -ldflags "-X main.version=v1.2.3".
+var version = "dev"
+
+// buildVersion is the stamp, or the module version that `go install` recorded.
+func buildVersion() string {
+	if info, ok := debug.ReadBuildInfo(); ok && version == "dev" && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		return info.Main.Version
+	}
+	return version
+}
 
 const usage = `usage:
   behaviordiff version
-  behaviordiff run --project DIR [--subdir D] --out DIR --tool-root DIR [--npm-cache DIR] [-- test command]
+  behaviordiff run --project DIR [--subdir D] --out DIR [--tool-root DIR] [--npm-cache DIR] [-- test command]
   behaviordiff facts RUN_DIR            print the normalized facts of one run
   behaviordiff noise RUN_DIR...         compare the first run against each other run
   behaviordiff delta -old D1,D2,... -new D1,D2,...   flag rule: in every new run, in no old run (JSON)
-  behaviordiff check --project DIR --base LOCKFILE --head LOCKFILE --tool-root DIR [--subdir D]
+  behaviordiff check (--base-ref REF | --base LOCKFILE) [--head LOCKFILE] [--project DIR] [--subdir D]
+               [--tool-root DIR]
                [--runs 5] [--jobs 1] [--out DIR] [--npm-cache DIR] [--timeout 5m] [--no-install-scripts] [-- test command]
-               markdown report; exit 0 nothing added, 1 added, 2 error, 3 inconclusive`
+               markdown report; exit 0 nothing added, 1 added, 2 error, 3 inconclusive
+  behaviordiff doctor [--tool-root DIR]  check that this machine can run it; exit 2 if not`
 
 func loadFacts(runDir string) ([]facts.Fact, error) {
 	fs, _, err := check.LoadRun(runDir)
@@ -41,8 +54,10 @@ func run(args []string, out, errw io.Writer) int {
 		return 2
 	}
 	switch args[0] {
+	case "doctor":
+		return runDoctor(args[1:], out, errw)
 	case "version":
-		fmt.Fprintln(out, version)
+		fmt.Fprintln(out, buildVersion())
 		return 0
 	case "facts":
 		if len(args) != 2 {
@@ -136,7 +151,7 @@ func run(args []string, out, errw io.Writer) int {
 		project := fs.String("project", "", "project directory to copy and test")
 		subdir := fs.String("subdir", "", "directory below the project that holds package.json")
 		outDir := fs.String("out", "", "output directory for the trace and metadata")
-		tool := fs.String("tool-root", "", "directory holding node_modules/.bin/{node,npm}")
+		tool := fs.String("tool-root", "", "directory holding node_modules/.bin/{node,npm} (default: the Node on PATH)")
 		cache := fs.String("npm-cache", "", "npm cache directory for the prefetch (default: inside --out)")
 		timeout := fs.Duration("timeout", 5*time.Minute, "limit for the sandboxed test run")
 		keep := fs.Bool("keep-work", false, "keep the per-run project copy and fake homes (large)")
@@ -144,8 +159,8 @@ func run(args []string, out, errw io.Writer) int {
 		if err := fs.Parse(args[1:]); err != nil {
 			return 2
 		}
-		if *project == "" || *outDir == "" || *tool == "" {
-			fmt.Fprintln(errw, "run: --project, --out and --tool-root are required")
+		if *project == "" || *outDir == "" {
+			fmt.Fprintln(errw, "run: --project and --out are required")
 			return 2
 		}
 		m, err := runner.Run(context.Background(), runner.Options{
@@ -170,15 +185,16 @@ func runCheck(args []string, out, errw io.Writer) int {
 	fs.SetOutput(errw)
 	var o check.Options
 	r := &o.Runner
-	fs.StringVar(&r.ProjectRoot, "project", "", "project directory to copy and test")
+	fs.StringVar(&r.ProjectRoot, "project", "", "project directory to copy and test (default: the current one)")
 	fs.StringVar(&r.Subdir, "subdir", "", "directory below the project that holds package.json")
-	fs.StringVar(&r.ToolRoot, "tool-root", "", "directory holding node_modules/.bin/{node,npm}")
+	fs.StringVar(&r.ToolRoot, "tool-root", "", "directory holding node_modules/.bin/{node,npm} (default: the Node on PATH)")
 	fs.StringVar(&r.NpmCache, "npm-cache", "", "npm cache directory for the prefetch (default: inside --out)")
 	fs.DurationVar(&r.Timeout, "timeout", 5*time.Minute, "limit for each sandboxed test run")
 	fs.BoolVar(&r.SkipInstallScripts, "no-install-scripts", false, "do not run the dependencies' install scripts")
 	fs.BoolVar(&r.KeepWork, "keep-work", false, "keep the per-run project copies and fake homes (large)")
 	fs.StringVar(&o.Base, "base", "", "lockfile before the bump; a package.json next to it is used too")
-	fs.StringVar(&o.Head, "head", "", "lockfile after the bump; a package.json next to it is used too")
+	baseRef := fs.String("base-ref", "", "git commit or branch to read the old lockfile and package.json from")
+	fs.StringVar(&o.Head, "head", "", "lockfile after the bump (default: the project's package-lock.json)")
 	fs.StringVar(&o.OutDir, "out", "", "directory for traces and report.json (default: a new temp directory)")
 	fs.IntVar(&o.Runs, "runs", 5, "runs per side")
 	fs.IntVar(&o.Jobs, "jobs", 1, "runs in parallel; can make time-sensitive tests fail")
@@ -186,13 +202,32 @@ func runCheck(args []string, out, errw io.Writer) int {
 		return check.ExitError
 	}
 	r.TestCmd = fs.Args()
-	if r.ProjectRoot == "" || r.ToolRoot == "" || o.Base == "" || o.Head == "" {
-		fmt.Fprintln(errw, "check: --project, --base, --head and --tool-root are required")
+	switch {
+	case o.Base == "" && *baseRef == "":
+		fmt.Fprintln(errw, "check: --base-ref or --base is required")
+		return check.ExitError
+	case o.Base != "" && *baseRef != "":
+		fmt.Fprintln(errw, "check: pass --base-ref or --base, not both")
 		return check.ExitError
 	}
 	fail := func(err error) int {
 		fmt.Fprintln(errw, "check:", err)
 		return check.ExitError
+	}
+	if r.ProjectRoot == "" {
+		d, err := currentDir()
+		if err != nil {
+			return fail(err)
+		}
+		r.ProjectRoot = d
+	}
+	dir := filepath.Join(r.ProjectRoot, r.Subdir)
+	if o.Head == "" {
+		// npm installs from a shrinkwrap when there is one, so comparing package-lock.json would say nothing.
+		if _, err := os.Lstat(filepath.Join(dir, "npm-shrinkwrap.json")); err == nil {
+			return fail(errors.New("the project has npm-shrinkwrap.json, which is not supported"))
+		}
+		o.Head = filepath.Join(dir, "package-lock.json")
 	}
 	if o.OutDir == "" {
 		d, err := os.MkdirTemp("", "behaviordiff-")
@@ -202,6 +237,27 @@ func runCheck(args []string, out, errw io.Writer) int {
 		o.OutDir = d
 	}
 	fmt.Fprintln(errw, "check: writing runs to", o.OutDir)
+	if *baseRef != "" {
+		// Its own directory: the output directory must stay empty for the runs.
+		tmp, err := os.MkdirTemp("", "behaviordiff-base-")
+		if err != nil {
+			return fail(err)
+		}
+		defer os.RemoveAll(tmp)
+		base, err := baseFromRef(dir, *baseRef, tmp)
+		if err != nil {
+			return fail(err)
+		}
+		same, err := sameFile(base, o.Head)
+		if err != nil {
+			return fail(err)
+		}
+		if same {
+			fmt.Fprint(out, "## behaviordiff\n\nThe lockfile did not change; nothing to compare.\n")
+			return 0
+		}
+		o.Base = base
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	rep, err := check.Run(ctx, o)

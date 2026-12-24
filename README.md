@@ -15,12 +15,20 @@ No LLM calls, no telemetry.
 
 ## Use
 
-Compare two lockfiles and get a markdown report (usable as a PR comment):
+```
+go install github.com/whatDeepak/behaviordiff/cmd/behaviordiff@latest   # once the repository is public
+behaviordiff doctor
+behaviordiff check --base-ref main
+```
+
+`doctor` says what this machine is missing, with a fix for each, and changes nothing. `check --base-ref` reads the old `package-lock.json` and `package.json` from that commit or branch (not from where your branch forked) and compares them with the ones in the current directory. It prints a markdown report, usable as a PR comment:
 
 ```
-behaviordiff check --project DIR --base OLD_LOCKFILE --head NEW_LOCKFILE --tool-root DIR \
-  [--subdir D] [--runs 5] [--jobs 1] [--out DIR] [--npm-cache DIR] [--timeout 5m] [--keep-work] [-- test command]
+behaviordiff check (--base-ref REF | --base OLD_LOCKFILE) [--head NEW_LOCKFILE] [--project DIR] [--subdir D] \
+  [--tool-root DIR] [--runs 5] [--jobs 1] [--out DIR] [--npm-cache DIR] [--timeout 5m] [--keep-work] [-- test command]
 ```
+
+`node` and `npm` are the ones on `PATH`. Of an install outside `/usr`, only its `bin`, `lib` and `include` are mounted (not `etc`, where a global `npmrc` may hold tokens), and an install whose folders would show your home directory is refused.
 
 Exit codes: `0` nothing added, `1` something added, `2` usage or setup error, `3` inconclusive (an install script or test run failed or timed out, its trace left open which process started which or where a relative path was, the tests never opened a file in any new or changed package, or a lockfile is not version 2 or 3). The report says how many changed packages the tests opened; one is enough for a clean result, so read its list of those not opened. A `package.json` next to a lockfile is used with it, otherwise the project's own, so keep each lockfile beside the manifest it belongs to. Traces and `report.json` go to `--out` (a new temp directory by default), which must be outside the project and be new or empty. No symlink may appear in the `--project`, `--base`, `--head` or `--out` paths. npm workspaces are not supported.
 
@@ -33,24 +41,24 @@ During the test run, `io_uring` is unavailable (work done through it would not b
 - A secret moved or linked to another name through a symlink or a `/proc` path, and then read there, is not reported.
 - There may be ways around the trace that nobody has found yet. A clean result is not proof that a package is safe.
 
-The prefetch refuses git dependencies (`--allow-git=none`, so npm 11.10 or later is required), runs inside bubblewrap (network on, only the run's workspace, npm cache and tool root visible), ignores the project's `.npmrc` (private registries do not work), and refuses a symlinked lockfile, `package.json` or `--subdir`. `file:` dependencies outside the project do not install. A lockfile can still name any URL, which the prefetch will request.
+The prefetch refuses git dependencies (`--allow-git=none`, so npm 11.10 or later is required), runs inside bubblewrap (network on, only the run's workspace, npm cache and Node install visible), ignores the project's `.npmrc` (private registries do not work), and refuses a symlinked lockfile, `package.json` or `--subdir`. `file:` dependencies outside the project do not install. A lockfile can still name any URL, which the prefetch will request.
 
 `--jobs` runs tests in parallel. It saved time (81 s to 28 s for 5 runs of express at 5 jobs, on a 12-CPU machine with 3 GB for WSL) but made every run of a time-sensitive suite (sinon) fail, so the default is 1.
 
 The lower-level commands:
 
 ```
-behaviordiff run --project DIR [--subdir D] --out DIR --tool-root DIR [--npm-cache DIR] [--timeout 5m] [--keep-work] [-- test command]
+behaviordiff run --project DIR [--subdir D] --out DIR [--tool-root DIR] [--npm-cache DIR] [--timeout 5m] [--keep-work] [-- test command]
 behaviordiff facts RUN_DIR
 behaviordiff noise RUN_DIR...                      first run against each other run
 behaviordiff delta -old D1,D2,... -new D1,D2,...   the flag rule, JSON
 ```
 
-`--tool-root` is a directory with `node_modules/.bin/{node,npm}` that is mounted read-only. Run directories keep `trace.txt`, `stdout.txt`, `stderr.txt` and `meta.json`; the project copy and fake homes are deleted unless `--keep-work` is given.
+`--tool-root` uses another Node instead: a directory with `node_modules/.bin/{node,npm}`, mounted read-only. Run directories keep `trace.txt`, `stdout.txt`, `stderr.txt` and `meta.json`; the project copy and fake homes are deleted unless `--keep-work` is given.
 
 `scripts/prepare-bump.sh` and `scripts/run-bump.sh` were used for the spike to build old and new trees from a git commit; see `docs/demo-script.md` for a worked run on the fixtures.
 
-Requirements: Linux (or WSL2), Go 1.22, `bwrap` 0.8 or later, `strace`, Node and npm in a tool root. Check with `gofmt -l .`, `go vet ./...`, `go test ./...`.
+Requirements: Linux (or WSL2), Go 1.22, `bwrap` 0.8 or later, `strace`, git for `--base-ref`, Node and npm 11.10 or later. Check with `gofmt -l .`, `go vet ./...`, `go test ./...`.
 
 ## GitHub Action
 

@@ -9,8 +9,8 @@ import (
 	"sync"
 	"testing"
 
-	"behaviordiff/internal/facts"
-	"behaviordiff/internal/runner"
+	"github.com/whatDeepak/behaviordiff/internal/facts"
+	"github.com/whatDeepak/behaviordiff/internal/runner"
 )
 
 func write(t *testing.T, path, content string) string {

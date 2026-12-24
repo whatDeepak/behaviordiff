@@ -15,10 +15,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
-	"behaviordiff/internal/sandbox"
+	"github.com/whatDeepak/behaviordiff/internal/sandbox"
 )
 
 // Options configures a run.
@@ -27,7 +26,7 @@ type Options struct {
 	Subdir      string // directory below ProjectRoot that holds package.json and the lockfile
 	OutDir      string // receives ws/, home/, trace.txt, stdout.txt, stderr.txt, meta.json,
 	// home-changes.json, and the -install counterparts of the trace, outputs and home changes
-	ToolRoot string            // holds node_modules/.bin/{node,npm}; mounted read-only in the sandbox
+	ToolRoot string            // holds node_modules/.bin/{node,npm}; empty uses the Node on PATH
 	NpmCache string            // npm cache for the prefetch; default OutDir/npm-cache. Share it to avoid re-downloads
 	TestCmd  []string          // default: npm test
 	Timeout  time.Duration     // for the sandboxed test run, default 5 minutes
@@ -152,11 +151,10 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 	if err != nil {
 		return m, err
 	}
-	toolRoot, err := filepath.Abs(o.ToolRoot)
+	tools, err := FindTools(o.ToolRoot)
 	if err != nil {
 		return m, err
 	}
-	toolBin := filepath.Join(toolRoot, "node_modules", ".bin")
 	ws, home := filepath.Join(out, "ws"), filepath.Join(out, "home")
 	work := []string{ws, home, filepath.Join(out, "prefetch-home")}
 	// A package from an earlier run can leave symlinks in these, and writing through one would reach
@@ -206,16 +204,10 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 	if err != nil {
 		return m, err
 	}
-	npm := filepath.Join(toolBin, "npm")
-	preEnv := []string{"PATH=" + toolBin + ":" + basePath, "HOME=" + filepath.Join(out, "prefetch-home")}
-	ver := exec.CommandContext(ctx, npm, "--version")
-	ver.Dir, ver.Env = "/", preEnv // no project or output .npmrc can apply
-	v, err := ver.Output()
-	if err != nil {
-		return m, fmt.Errorf("npm --version: %w", err)
-	}
-	if !supportsAllowGit(string(v)) {
-		return m, fmt.Errorf("npm %s is too old: 11.10 or later is needed to refuse git dependencies", strings.TrimSpace(string(v)))
+	npm := filepath.Join(tools.Bin, "npm")
+	// No project or output .npmrc can apply.
+	if _, err := NpmVersion(ctx, tools, filepath.Join(out, "prefetch-home")); err != nil {
+		return m, err
 	}
 	restoreNpmrc, err := holdNpmrc(ws, o.Subdir)
 	if err != nil {
@@ -227,9 +219,9 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 		return m, err
 	}
 	pre := exec.CommandContext(ctx, bwrap, sandbox.Args(sandbox.Config{
-		Workspace: ws, Home: filepath.Join(out, "prefetch-home"), Cache: cache, ToolDirs: []string{toolRoot},
+		Workspace: ws, Home: filepath.Join(out, "prefetch-home"), Cache: cache, ToolDirs: tools.Mounts,
 		Subdir: o.Subdir, Network: true, ROFiles: resolverFiles(),
-		Env:     map[string]string{"HOME": sandbox.HomeDir, "PATH": toolBin + ":" + basePath, "npm_config_update_notifier": "false"},
+		Env:     map[string]string{"HOME": sandbox.HomeDir, "PATH": tools.Bin + ":" + basePath, "npm_config_update_notifier": "false"},
 		Command: []string{npm, "ci", "--ignore-scripts", "--allow-git=none", "--no-audit", "--no-fund", "--cache", sandbox.CacheDir},
 	})...)
 	pre.Env = []string{"PATH=" + basePath}
@@ -255,13 +247,13 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 
 	// Phase 2: sandboxed, traced test run.
 	env := map[string]string{
-		"HOME": sandbox.HomeDir, "PATH": toolBin + ":" + basePath, "CI": "1", "LANG": "C.UTF-8",
+		"HOME": sandbox.HomeDir, "PATH": tools.Bin + ":" + basePath, "CI": "1", "LANG": "C.UTF-8",
 		"npm_config_update_notifier": "false", "npm_config_audit": "false", "npm_config_fund": "false",
 	}
 	for k, v := range can.Env {
 		env[k] = v
 	}
-	cfg := sandbox.Config{Workspace: ws, Home: home, ToolDirs: []string{toolRoot}, Subdir: o.Subdir, Env: env, Untrusted: true}
+	cfg := sandbox.Config{Workspace: ws, Home: home, ToolDirs: tools.Mounts, Subdir: o.Subdir, Env: env, Untrusted: true}
 	if !o.SkipInstallScripts {
 		// What the prefetch left out, run here instead: offline and traced. The flags outrank any
 		// .npmrc, so the project cannot switch its dependencies' scripts off or swap the shell.

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"behaviordiff/internal/facts"
+	"github.com/whatDeepak/behaviordiff/internal/facts"
 )
 
 func TestLoadRunReadsWhatChangedInTheHome(t *testing.T) {

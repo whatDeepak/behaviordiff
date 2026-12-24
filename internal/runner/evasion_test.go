@@ -12,8 +12,8 @@ import (
 	"testing"
 	"unsafe"
 
-	"behaviordiff/internal/facts"
-	"behaviordiff/internal/sandbox"
+	"github.com/whatDeepak/behaviordiff/internal/facts"
+	"github.com/whatDeepak/behaviordiff/internal/sandbox"
 )
 
 // TestProbeIoUring is not a test on its own: TestIoUringSetupIsRefused runs it inside the sandbox.

@@ -15,9 +15,9 @@ import (
 	"strings"
 	"sync"
 
-	"behaviordiff/internal/facts"
-	"behaviordiff/internal/runner"
-	"behaviordiff/internal/sandbox"
+	"github.com/whatDeepak/behaviordiff/internal/facts"
+	"github.com/whatDeepak/behaviordiff/internal/runner"
+	"github.com/whatDeepak/behaviordiff/internal/sandbox"
 )
 
 // Options configures a check.
