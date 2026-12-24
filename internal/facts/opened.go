@@ -110,20 +110,8 @@ func Opened(events []Event, work string) []string {
 	cwd, seen := cwds{}, map[string]bool{}
 	for _, e := range events {
 		cwd.follow(e)
-		switch e.Call {
-		case "open", "openat", "openat2":
-			if e.Errno != "" || slices.Contains(flagRe.FindAllString(bare(e.Args), -1), "O_DIRECTORY") {
-				continue
-			}
-		case "execve", "execveat":
-			if e.Ret != "0" {
-				continue
-			}
-		default:
-			continue
-		}
 		if a := pathArgs(e.Args); len(a) > 0 {
-			if p, ok := cwd.resolve(e.PID, a[0]); ok && strings.HasPrefix(p, work+"/") {
+			if p, ok := opened(cwd, e, a[0], work); ok {
 				seen[p] = true
 			}
 		}
@@ -134,4 +122,22 @@ func Opened(events []Event, work string) []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// opened returns the file under work that e opened or executed.
+func opened(cwd cwds, e Event, a pathArg, work string) (string, bool) {
+	switch e.Call {
+	case "open", "openat", "openat2":
+		if e.Errno != "" || slices.Contains(flagRe.FindAllString(bare(e.Args), -1), "O_DIRECTORY") {
+			return "", false
+		}
+	case "execve", "execveat":
+		if e.Ret != "0" {
+			return "", false
+		}
+	default:
+		return "", false
+	}
+	p, ok := cwd.resolve(e.PID, a)
+	return p, ok && strings.HasPrefix(p, work+"/")
 }

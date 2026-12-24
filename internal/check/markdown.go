@@ -126,7 +126,7 @@ func Markdown(r Report) string {
 	}
 	if len(r.Warnings) > 0 {
 		fmt.Fprintf(&b, "\n### Install scripts that failed before and after (%d)\n\n", len(r.Warnings))
-		b.WriteString("These packages did not change. What their scripts would have done after failing was not seen.\n\n")
+		b.WriteString("Neither these packages nor any package whose files their scripts opened changed. What the scripts would have done after failing was not seen.\n\n")
 		for i, s := range r.Warnings {
 			if i == maxReasons {
 				fmt.Fprintf(&b, "    ...and %d more, see report.json\n", len(r.Warnings)-maxReasons)

@@ -15,6 +15,7 @@ type Coverage struct {
 	Opened  []string // those with a file opened or executed in some new run
 	Removed int      // entries only in the base lockfile
 	Unknown bool     // a lockfile has no "packages" map, so nothing above is filled in
+	removed []string // the keys counted in Removed
 }
 
 func (c Coverage) notExercised() bool {
@@ -96,6 +97,7 @@ func cover(base, head string, opened []string, root string) Coverage {
 	for k := range b {
 		if _, ok := h[k]; !ok {
 			c.Removed++
+			c.removed = append(c.removed, k)
 		}
 	}
 	for _, p := range opened {

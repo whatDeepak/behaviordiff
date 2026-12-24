@@ -17,7 +17,14 @@ func failing(t *testing.T, which func(side, run string) string) Report {
 	o.run = func(ctx context.Context, ro runner.Options) (runner.Meta, error) {
 		m, err := fake(ctx, ro)
 		if p := which(filepath.Base(filepath.Dir(ro.OutDir)), filepath.Base(ro.OutDir)); p != "" {
-			write(t, filepath.Join(ro.OutDir, "meta.json"), `{"install_failed":[{"package":"`+p+`","event":"postinstall","exit":1}]}`)
+			pkg, opens, _ := strings.Cut(p, " ")
+			trace := `5 execve("/bdiff/sh", ["/bdiff/sh"], 0x1 /* 1 var */) = 0` + "\n"
+			if opens != "" {
+				trace += `5 clone(child_stack=NULL, flags=SIGCHLD) = 6` + "\n"
+				trace += `6 openat(AT_FDCWD, "/work/` + opens + `", O_RDONLY) = 3` + "\n"
+			}
+			trace += `5 newfstatat(AT_FDCWD, "/bdiff-failed/postinstall/1/work/` + pkg + `/package.json", 0x1, 0) = -1 ENOENT (No such file or directory)` + "\n"
+			write(t, filepath.Join(ro.OutDir, "trace-install.txt"), trace)
 		}
 		return m, err
 	}
@@ -40,7 +47,10 @@ func TestSameFailureInAnUnchangedPackageOnlyWarns(t *testing.T) {
 
 func TestFailuresThatMakeACheckInconclusive(t *testing.T) {
 	for name, which := range map[string]func(side, run string) string{
-		"changed package": func(string, string) string { return "node_modules/dep" },
+		"changed package":             func(string, string) string { return "node_modules/dep" },
+		"nested in a changed package": func(string, string) string { return "node_modules/dep/node_modules/inner" },
+		"unchanged running changed":   func(string, string) string { return "node_modules/other node_modules/dep/index.js" },
+		"the project running changed": func(string, string) string { return ". node_modules/dep/index.js" },
 		"new side only": func(side, _ string) string {
 			if side == "new" {
 				return "node_modules/other"

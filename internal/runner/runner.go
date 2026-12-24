@@ -13,7 +13,6 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
 	"slices"
 	"time"
@@ -79,9 +78,6 @@ type Meta struct {
 	// The traced `npm rebuild` before the tests; its trace is trace-install.txt.
 	InstallExit     int  `json:"install_exit"`
 	InstallTimedOut bool `json:"install_timed_out"`
-	// Scripts that failed, which did not stop the others. Unread means the list may be incomplete.
-	InstallFailed []InstallFailure `json:"install_failed,omitempty"`
-	InstallUnread bool             `json:"install_unread,omitempty"`
 	// Files that decide what the tests run and that the install scripts changed.
 	InstallChanged []string  `json:"install_changed,omitempty"`
 	Started        time.Time `json:"started"`
@@ -267,25 +263,19 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 		cfg.Command = []string{"/bin/bash", "--norc", "-c", waitAll, "bash", npm, "rebuild", "--userconfig=/dev/null", "--offline", "--foreground-scripts", "--ignore-scripts=false",
 			"--script-shell=" + sandbox.ScriptShell, "--dangerously-allow-all-scripts", "--no-audit", "--no-fund"}
 		setup := testSetup(ws, o.Subdir)
-		// Both outside every other mount. The shell is mounted read-only.
-		shell, failed := filepath.Join(out, "script-shell"), filepath.Join(out, "install-log")
+		// Mounted read-only, so no script can change what runs the ones after it.
+		shell := filepath.Join(out, "script-shell")
 		if err := os.WriteFile(shell, []byte(scriptShell), 0o755); err != nil {
 			return m, err
 		}
-		if err := os.Mkdir(failed, 0o755); err != nil {
-			return m, err
-		}
 		install := cfg
-		install.Command, install.Shell, install.Log = cfg.Command, shell, failed
+		install.Command, install.Shell = cfg.Command, shell
 		// A failure still leaves tests to run; it is recorded and makes the run inconclusive.
 		t, err := traced(ctx, out, "-install", bwrap, install, o.Timeout)
 		if err != nil {
 			return m, fmt.Errorf("install scripts: %w", err)
 		}
 		m.InstallExit, m.InstallTimedOut = t.exit, t.timedOut
-		var read bool
-		m.InstallFailed, read = readFailures(filepath.Join(failed, path.Base(sandbox.FailedScripts)), o.Subdir)
-		m.InstallUnread = !read
 		for name, state := range testSetup(ws, o.Subdir) {
 			if setup[name] != state {
 				m.InstallChanged = append(m.InstallChanged, name)

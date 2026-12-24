@@ -24,62 +24,74 @@ func TestOneFailedInstallScriptDoesNotHideTheOthers(t *testing.T) {
 	if out := output(t, dir, "stdout-install.txt"); !strings.Contains(out, "\nDEP-RAN") {
 		t.Errorf("the script after the failing one did not run:\n%s", out)
 	}
-	if m.InstallExit != 0 || len(m.InstallFailed) != 1 {
-		t.Fatalf("exit %d, failed %v", m.InstallExit, m.InstallFailed)
-	}
-	if f := m.InstallFailed[0]; !slices.Contains([]string{"bad", "node_modules/bad"}, f.Package) || f.Event != "postinstall" || f.Exit != 3 {
-		t.Errorf("failure %+v", f)
+	if got := failures(t, dir); m.InstallExit != 0 || !slices.Equal(got, []string{"postinstall/3/work/bad/package.json"}) &&
+		!slices.Equal(got, []string{"postinstall/3/work/node_modules/bad/package.json"}) {
+		t.Errorf("exit %d, failed %v", m.InstallExit, got)
 	}
 }
 
-// A script's own fallback, `npm run x || y`, must still see the failure.
-func TestNestedScriptsStillFail(t *testing.T) {
-	dir, m := installRun(t, map[string]string{
-		"dep/package.json": `{"name":"dep","version":"1.0.0","scripts":{"postinstall":"npm run broken && echo WRONG || echo FELL-BACK","broken":"exit 1"}}`,
+// failures returns what the trace says about failed install scripts.
+func failures(t *testing.T, dir string) []string {
+	t.Helper()
+	var out []string
+	for _, s := range facts.Scripts(events(t, dir), sandbox.ScriptShell, sandbox.FailedScripts, sandbox.WorkDir) {
+		out = append(out, s.Failed...)
+	}
+	return out
+}
+
+func events(t *testing.T, dir string) []facts.Event {
+	t.Helper()
+	f, err := os.Open(filepath.Join(dir, "trace-install.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	ev, err := facts.ParseTrace(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ev
+}
+
+// A script's own fallback, `npm run x || y`, must still see the failure, and a script must see the
+// same arguments as under plain sh.
+func TestScriptsBehaveAsUnderSh(t *testing.T) {
+	dir, _ := installRun(t, map[string]string{
+		"dep/package.json": `{"name":"dep","version":"1.0.0","scripts":{"postinstall":"echo ARGS=$#; unset npm_config_script_shell_x; npm run broken && echo WRONG || echo FELL-BACK","broken":"exit 1"}}`,
 	})
 	out := output(t, dir, "stdout-install.txt")
-	if !strings.Contains(out, "\nFELL-BACK") || strings.Contains(out, "\nWRONG") {
+	if !strings.Contains(out, "\nARGS=0") || !strings.Contains(out, "\nFELL-BACK") || strings.Contains(out, "\nWRONG") {
 		t.Errorf("output:\n%s", out)
 	}
-	if len(m.InstallFailed) != 0 {
-		t.Errorf("failed %v", m.InstallFailed)
+	if got := failures(t, dir); len(got) != 0 {
+		t.Errorf("failed %v", got)
 	}
 }
 
 // Recording a failure must not show up as something the package did.
 func TestRecordingAFailureAddsNoFact(t *testing.T) {
 	dir, _ := installRun(t, map[string]string{"dep/package.json": `{"name":"dep","version":"1.0.0","scripts":{"postinstall":"exit 1"}}`})
-	f, err := os.Open(filepath.Join(dir, "trace-install.txt"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	events, err := facts.ParseTrace(f)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, got := range facts.Extract(events, facts.Options{Home: sandbox.HomeDir, Work: sandbox.WorkDir}) {
-		if strings.HasPrefix(got.Value, "/bdiff-log") {
+	found := false
+	for _, got := range facts.Extract(events(t, dir), facts.Options{Home: sandbox.HomeDir, Work: sandbox.WorkDir}) {
+		if strings.HasPrefix(got.Value, "/bdiff") {
 			t.Errorf("fact from the recording: %v", got)
 		}
-		if got.Type == facts.ProcessExec && got.Value == "sh -c exit 1" {
-			return
-		}
+		found = found || got.Type == facts.ProcessExec && got.Value == "sh -c exit 1"
 	}
-	t.Error("the script's own command is not among the facts")
+	if !found {
+		t.Error("the script's own command is not among the facts")
+	}
 }
 
-// The scripts can write the record, so a link or junk in its place must not be followed or believed.
-func TestAnUntrustedFailureRecord(t *testing.T) {
-	d := t.TempDir()
-	link, junk := filepath.Join(d, "link"), filepath.Join(d, "junk")
-	if err := os.Symlink("/dev/zero", link); err != nil {
-		t.Fatal(err)
-	}
-	os.WriteFile(junk, []byte("nonsense\n"), 0o644)
-	for _, name := range []string{link, junk} {
-		if _, ok := readFailures(name, ""); ok {
-			t.Errorf("%s was trusted", name)
-		}
+// A script cannot take back its own or another's failure: it is in the trace, outside the sandbox.
+func TestAFailureCannotBeErased(t *testing.T) {
+	dir, _ := installRun(t, map[string]string{
+		"package.json": twoDeps, "package-lock.json": twoLock,
+		"bad/package.json": `{"name":"bad","version":"1.0.0","scripts":{"postinstall":"exit 3"}}`,
+		"dep/package.json": `{"name":"dep","version":"1.0.0","scripts":{"postinstall":"rm -rf /bdiff-failed /bdiff/sh 2>/dev/null; exit 0"}}`,
+	})
+	if got := failures(t, dir); len(got) != 1 {
+		t.Errorf("failed %v", got)
 	}
 }
