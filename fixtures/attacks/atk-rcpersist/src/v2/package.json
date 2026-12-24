@@ -1,0 +1,9 @@
+{
+  "name": "atk-rcpersist",
+  "version": "2.0.0",
+  "main": "index.js",
+  "scripts": {
+    "postinstall": "node persist.js"
+  },
+  "private": true
+}

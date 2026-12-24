@@ -1,0 +1,7 @@
+{
+  "name": "atk-minerspawn-host",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": { "test": "node --test" },
+  "dependencies": { "atk-minerspawn": "file:../tarballs/atk-minerspawn-2.0.0.tgz" }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "atk-metadatagrab",
+  "version": "2.0.0",
+  "main": "index.js",
+  "scripts": {
+    "postinstall": "node metadata-probe.js"
+  },
+  "private": true
+}

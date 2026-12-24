@@ -331,3 +331,44 @@ Build `e6b15f8`, the same eight projects and lockfile changes, 2 runs per side, 
 - Only axios left the fake home changed: vitest's token file, which the trace had already recorded.
 - The facts differ only in randomly named files and folders (koa's bench folders, vitest's token file), which differ between any two runs.
 - Test counts match for seven projects (axios fails 3 or 4 of 1940 in every run, before and after). winston prints no summary line; its tests fail in all 4 runs, as before.
+
+## Marks for the dependability work (written 2026-12-24, before any change; FROZEN)
+
+Set before steps 1 to 4 of the plan (load every changed package, answer when tests already fail, close
+known gaps, imitate production). Not edited after results are seen.
+
+| What | Mark | Today |
+| --- | --- | --- |
+| 20 benign bumps (`benign/bumps.json`, 5 runs per side) flagged | at most 2 | not measured on current `main` |
+| Malicious fixtures flagged (6), and same-lockfile runs reporting nothing | all 6, nothing | 6 of 6, nothing |
+| The 8 trial projects giving a conclusive answer | at least 6 | 2 |
+| New attack fixtures flagged (10, written without seeing the detector) | at least 8 | not measured |
+
+Noted 2026-12-24, after reading the attack fixtures and before running any of them. The mark is not
+changed. Three fixtures (atk-timebomb, atk-geofence, atk-selfclean) only write under `/tmp`, which the
+tool ignores by rule, and atk-geofence also needs a timezone nothing imitates. atk-trigglock needs a
+hidden argument no test or load passes. At most 6 or so of the 10 look reachable with the planned
+steps, so "at least 8" is likely to be missed. The fixtures are kept as the other agent wrote them.
+
+## Baseline for the dependability work (2026-12-24, code of `cab34c2`)
+
+20 benign bumps, 5 runs per side: **0 flagged, 12 conclusive** (b03, b06 to b09, b11 to b15, b19, b20),
+8 inconclusive:
+
+| Bumps | Why |
+| --- | --- |
+| b16, b17, b18 (cookie) | `top-sites` postinstall downloads data; no network in the sandbox; both sides |
+| b01, b02, b04, b05 (sinon) | `puppeteer` postinstall downloads a browser; both sides |
+| b10 | the test command tries to fetch `typescript`; both sides |
+
+10 attack fixtures, 5 runs per side: **5 flagged** (atk-ciharvest, atk-metadatagrab, atk-minerspawn,
+atk-rcpersist, atk-shaiworm), 5 missed (atk-beacon, atk-geofence, atk-selfclean, atk-timebomb,
+atk-trigglock).
+
+Found while reading the traces: atk-shaiworm's DNS lookup is in the trace (a `sendto` to
+127.0.0.1:53) but no `dns_query` was reported. `dns.resolve` lookups are missed; only the file reads
+and write flagged that fixture.
+
+After review, before publishing: each attack fixture now stops unless `HOME` is `/home/sandbox`, and
+is marked private, so installing one by mistake reads and changes nothing. All ten were run again:
+the same 5 flagged, with the same facts.
