@@ -28,10 +28,23 @@ func (f installFailure) String() string {
 	return fmt.Sprintf("%s script of %s failed with exit %d", f.event, name, f.exit)
 }
 
-// installFailures returns a run's failed install scripts, each with the files its script opened.
-func installFailures(events []facts.Event) map[installFailure][]string {
-	out := map[installFailure][]string{}
-	for _, s := range facts.Scripts(events, sandbox.ScriptShell, sandbox.FailedScripts, sandbox.WorkDir) {
+// ran is what one failed script opened, and whether another script had written to any of it.
+type ran struct {
+	opened    []string
+	rewritten bool
+}
+
+// installFailures returns a run's failed install scripts, each with what its script ran.
+func installFailures(events []facts.Event) map[installFailure]ran {
+	out := map[installFailure]ran{}
+	scripts := facts.Scripts(events, sandbox.ScriptShell, sandbox.FailedScripts, sandbox.WorkDir)
+	writers := map[string][]int{}
+	for i, s := range scripts {
+		for _, p := range s.Wrote {
+			writers[p] = append(writers[p], i)
+		}
+	}
+	for i, s := range scripts {
 		for _, note := range s.Failed {
 			// event/exit/work/dir/package.json
 			p := strings.SplitN(note, "/", 3)
@@ -41,7 +54,12 @@ func installFailures(events []facts.Event) map[installFailure][]string {
 			code, _ := strconv.Atoi(p[1])
 			dir := strings.TrimPrefix(path.Dir("/"+p[2]), sandbox.WorkDir)
 			f := installFailure{strings.TrimPrefix(dir, "/"), p[0], code}
-			out[f] = append(out[f], s.Opened...)
+			r := out[f]
+			r.opened = append(r.opened, s.Opened...)
+			r.rewritten = r.rewritten || slices.ContainsFunc(s.Opened, func(p string) bool {
+				return slices.ContainsFunc(writers[p], func(w int) bool { return w != i })
+			})
+			out[f] = r
 		}
 	}
 	return out
@@ -49,8 +67,9 @@ func installFailures(events []facts.Event) map[installFailure][]string {
 
 // seenFailure collects one failure over all runs.
 type seenFailure struct {
-	runs   int
-	opened []string
+	runs      int
+	opened    []string
+	rewritten bool
 }
 
 // affected reports whether the installed package at key, or one it is nested in, is among keys. A
@@ -83,16 +102,23 @@ func judgeFailures(failures map[installFailure]*seenFailure, c Coverage, subdir 
 		if subdir != "" && subdir != "." {
 			key = strings.TrimPrefix(strings.TrimPrefix(key, path.Clean(subdir)), "/")
 		}
-		ran := slices.ContainsFunc(seen.opened, func(p string) bool {
-			k, rest := owner(strings.TrimPrefix(p, root))
-			return rest != "package.json" && affected(k, differ)
+		// Reading changed data counts too: a script may act on it past the point where it failed.
+		changedCode := slices.ContainsFunc(seen.opened, func(p string) bool {
+			rel := strings.TrimPrefix(p, root)
+			if dir, name := path.Split(rel); strings.HasSuffix(dir, "node_modules/.bin/") {
+				return !unchangedTool(name, c)
+			}
+			k, _ := owner(rel)
+			return affected(k, differ)
 		})
 		switch {
 		// A linked directory is not listed by its own path among the changes, so it is not excused.
 		case c.Unknown || (key != "" && !strings.HasPrefix(key, "node_modules/")) || affected(key, differ):
 			reasons = append(reasons, f.String()+", and what it does after that was not seen")
-		case ran:
+		case changedCode:
 			reasons = append(reasons, f.String()+" after opening code that changed, and what it does after that was not seen")
+		case seen.rewritten:
+			reasons = append(reasons, f.String()+" after opening a file another script wrote, and what it does after that was not seen")
 		case seen.runs != runs:
 			reasons = append(reasons, fmt.Sprintf("%s in %d of %d runs only", f, seen.runs, runs))
 		default:
@@ -102,4 +128,10 @@ func judgeFailures(failures map[installFailure]*seenFailure, c Coverage, subdir 
 	slices.SortFunc(warnings, cmp.Compare)
 	slices.Sort(reasons)
 	return warnings, reasons
+}
+
+// unchangedTool reports whether only packages that did not change provide the command name. The trace
+// shows a program run through node_modules/.bin by that name alone, so the lockfiles have to say.
+func unchangedTool(name string, c Coverage) bool {
+	return c.tools[name] == toolUnchanged
 }

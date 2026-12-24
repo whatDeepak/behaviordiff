@@ -16,10 +16,37 @@ type Coverage struct {
 	Removed int      // entries only in the base lockfile
 	Unknown bool     // a lockfile has no "packages" map, so nothing above is filled in
 	removed []string // the keys counted in Removed
+	tools   map[string]toolState
 }
 
 func (c Coverage) notExercised() bool {
 	return c.Unknown || (len(c.Changed) > 0 && len(c.Opened) == 0)
+}
+
+// toolState says whether a command in node_modules/.bin comes only from unchanged packages.
+type toolState int
+
+const (
+	toolUnknown toolState = iota
+	toolUnchanged
+	toolChanged
+)
+
+// binNames returns the commands a package declares.
+func binNames(key string, e lockEntry) []string {
+	var named map[string]any
+	if json.Unmarshal([]byte(e.bin), &named) == nil {
+		var names []string
+		for n := range named {
+			names = append(names, n)
+		}
+		return names
+	}
+	var one string
+	if json.Unmarshal([]byte(e.bin), &one) == nil && one != "" {
+		return []string{path.Base(key)}
+	}
+	return nil
 }
 
 // lockEntry holds the fields that decide which code npm installs.
@@ -107,6 +134,21 @@ func cover(base, head string, opened []string, root string) Coverage {
 		}
 	}
 	slices.Sort(c.Changed)
+	c.tools = map[string]toolState{}
+	for k, e := range h {
+		state := toolUnchanged
+		if changed[k] {
+			state = toolChanged
+		}
+		for _, n := range binNames(k, e) {
+			c.tools[n] = max(c.tools[n], state)
+		}
+	}
+	for _, k := range c.removed {
+		for _, n := range binNames(k, b[k]) {
+			c.tools[n] = toolChanged
+		}
+	}
 	slices.Sort(c.Opened)
 	c.Opened = slices.Compact(c.Opened)
 	return c

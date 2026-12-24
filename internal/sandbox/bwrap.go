@@ -71,6 +71,11 @@ func Args(c Config) []string {
 	if c.Cache != "" {
 		a = append(a, "--bind", c.Cache, CacheDir)
 	}
+	// The root is a fresh tmpfs. Left writable, a folder holding a mount point could be renamed and
+	// replaced, the script shell's among them.
+	if c.Untrusted {
+		a = append(a, "--remount-ro", "/")
+	}
 	keys := make([]string, 0, len(c.Env))
 	for k := range c.Env {
 		keys = append(keys, k)

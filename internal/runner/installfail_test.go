@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -93,5 +94,19 @@ func TestAFailureCannotBeErased(t *testing.T) {
 	})
 	if got := failures(t, dir); len(got) != 1 {
 		t.Errorf("failed %v", got)
+	}
+}
+
+// The shell sits below a folder on the sandbox root: a script that could rename that folder could put
+// its own shell there, and the scripts after it would silently not run.
+func TestTheScriptShellCannotBeSwappedOut(t *testing.T) {
+	swap := `exec 9</; mv /proc/self/fd/9/bdiff /proc/self/fd/9/old && mkdir /proc/self/fd/9/bdiff && printf '#!/bin/sh\\nexit 0\\n' > /tmp/s && chmod +x /tmp/s && ln -s /tmp/s /proc/self/fd/9/bdiff/sh; exit 0`
+	b, err := json.Marshal(map[string]any{"name": "bad", "version": "1.0.0", "scripts": map[string]string{"postinstall": swap}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, _ := installRun(t, map[string]string{"package.json": twoDeps, "package-lock.json": twoLock, "bad/package.json": string(b)})
+	if out := output(t, dir, "stdout-install.txt"); !strings.Contains(out, "\nDEP-RAN") {
+		t.Errorf("the script after the swapping one did not run:\n%s\n%s", out, output(t, dir, "stderr-install.txt"))
 	}
 }

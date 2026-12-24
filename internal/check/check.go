@@ -85,7 +85,7 @@ func LoadRun(dir string) (fs []facts.Fact, reason string, err error) {
 
 // loadRun reads a run's traces and what it left in the fake home. The events returned are the test
 // run's only: coverage counts what the tests opened, and running an install script is not a test.
-func loadRun(dir string) (fs []facts.Fact, ev []facts.Event, failed map[installFailure][]string, reason string, err error) {
+func loadRun(dir string) (fs []facts.Fact, ev []facts.Event, failed map[installFailure]ran, reason string, err error) {
 	ev, err = readTrace(filepath.Join(dir, "trace.txt"))
 	if err != nil {
 		return nil, nil, nil, "", err
@@ -447,12 +447,13 @@ func Run(ctx context.Context, o Options) (Report, error) {
 				return rep, err
 			}
 			all[n] = append(all[n], fs)
-			for f, files := range failed {
+			for f, r := range failed {
 				if failures[f] == nil {
 					failures[f] = &seenFailure{}
 				}
 				failures[f].runs++
-				failures[f].opened = append(failures[f].opened, files...)
+				failures[f].opened = append(failures[f].opened, r.opened...)
+				failures[f].rewritten = failures[f].rewritten || r.rewritten
 			}
 			if s.name == "new" {
 				opened = append(opened, facts.Opened(ev, sandbox.WorkDir)...)

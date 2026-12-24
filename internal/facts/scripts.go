@@ -10,6 +10,7 @@ import (
 type Script struct {
 	Failed []string // the paths below the failure folder that were asked for, without that folder
 	Opened []string // files under work that it opened or executed, sorted
+	Wrote  []string // files under work that it opened for writing or moved into place
 }
 
 // Scripts splits a trace into the trees started by running shell.
@@ -49,8 +50,16 @@ func Scripts(events []Event, shell, failed, work string) []Script {
 		}
 		if rest, ok := strings.CutPrefix(a[0].path, failed+"/"); ok {
 			out[i].Failed = append(out[i].Failed, rest)
+			continue
+		}
+		if p, ok := wrote(cwd, e, a, work); ok {
+			out[i].Wrote = append(out[i].Wrote, p)
 		} else if p, ok := opened(cwd, e, a[0], work); ok {
 			out[i].Opened = append(out[i].Opened, p)
+			// Where a link led, as -y shows it.
+			if strings.HasPrefix(e.RetPath, work+"/") {
+				out[i].Opened = append(out[i].Opened, e.RetPath)
+			}
 		}
 	}
 	for i := range out {
@@ -58,4 +67,26 @@ func Scripts(events []Event, shell, failed, work string) []Script {
 		out[i].Opened = slices.Compact(out[i].Opened)
 	}
 	return out
+}
+
+// wrote returns the file under work that e opened for writing or put there under a new name.
+func wrote(cwd cwds, e Event, a []pathArg, work string) (string, bool) {
+	var target pathArg
+	switch e.Call {
+	case "open", "openat", "openat2":
+		flags := flagRe.FindAllString(bare(e.Args), -1)
+		if !slices.ContainsFunc(flags, func(f string) bool { return f == "O_WRONLY" || f == "O_RDWR" }) {
+			return "", false
+		}
+		target = a[0]
+	case "rename", "renameat", "renameat2", "link", "linkat", "symlink", "symlinkat":
+		target = a[len(a)-1]
+	default:
+		return "", false
+	}
+	if e.Errno != "" {
+		return "", false
+	}
+	p, ok := cwd.resolve(e.PID, target)
+	return p, ok && strings.HasPrefix(p, work+"/")
 }

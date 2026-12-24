@@ -19,7 +19,19 @@ func failing(t *testing.T, which func(side, run string) string) Report {
 		if p := which(filepath.Base(filepath.Dir(ro.OutDir)), filepath.Base(ro.OutDir)); p != "" {
 			pkg, opens, _ := strings.Cut(p, " ")
 			trace := `5 execve("/bdiff/sh", ["/bdiff/sh"], 0x1 /* 1 var */) = 0` + "\n"
-			if opens != "" {
+			verb := "openat"
+			if o, ok := strings.CutPrefix(opens, "exec:"); ok {
+				verb, opens = "execve", o
+			}
+			if o, ok := strings.CutPrefix(opens, "written:"); ok {
+				opens = o
+				trace = `4 execve("/bdiff/sh", ["/bdiff/sh"], 0x1 /* 1 var */) = 0` + "\n" +
+					`4 openat(AT_FDCWD, "/work/` + o + `", O_WRONLY|O_APPEND) = 3` + "\n" + trace
+			}
+			if verb == "execve" {
+				trace += `5 clone(child_stack=NULL, flags=SIGCHLD) = 6` + "\n"
+				trace += `6 execve("/work/` + opens + `", ["x"], 0x1 /* 1 var */) = 0` + "\n"
+			} else if opens != "" {
 				trace += `5 clone(child_stack=NULL, flags=SIGCHLD) = 6` + "\n"
 				trace += `6 openat(AT_FDCWD, "/work/` + opens + `", O_RDONLY) = 3` + "\n"
 			}
@@ -50,6 +62,10 @@ func TestFailuresThatMakeACheckInconclusive(t *testing.T) {
 		"changed package":             func(string, string) string { return "node_modules/dep" },
 		"nested in a changed package": func(string, string) string { return "node_modules/dep/node_modules/inner" },
 		"unchanged running changed":   func(string, string) string { return "node_modules/other node_modules/dep/index.js" },
+		"running a changed tool":      func(string, string) string { return "node_modules/other exec:node_modules/.bin/tool" },
+		"running an unknown tool":     func(string, string) string { return "node_modules/other exec:node_modules/.bin/who" },
+		"reading changed data":        func(string, string) string { return "node_modules/other node_modules/dep/package.json" },
+		"code another script wrote":   func(string, string) string { return "node_modules/other written:node_modules/other/install.js" },
 		"the project running changed": func(string, string) string { return ". node_modules/dep/index.js" },
 		"new side only": func(side, _ string) string {
 			if side == "new" {
