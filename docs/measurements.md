@@ -349,3 +349,22 @@ changed. Three fixtures (atk-timebomb, atk-geofence, atk-selfclean) only write u
 tool ignores by rule, and atk-geofence also needs a timezone nothing imitates. atk-trigglock needs a
 hidden argument no test or load passes. At most 6 or so of the 10 look reachable with the planned
 steps, so "at least 8" is likely to be missed. The fixtures are kept as the other agent wrote them.
+
+## Baseline for the dependability work (2026-12-24, code of `cab34c2`)
+
+20 benign bumps, 5 runs per side: **0 flagged, 12 conclusive** (b03, b06 to b09, b11 to b15, b19, b20),
+8 inconclusive:
+
+| Bumps | Why |
+| --- | --- |
+| b16, b17, b18 (cookie) | `top-sites` postinstall downloads data; no network in the sandbox; both sides |
+| b01, b02, b04, b05 (sinon) | `puppeteer` postinstall downloads a browser; both sides |
+| b10 | the test command tries to fetch `typescript`; both sides |
+
+10 attack fixtures, 5 runs per side: **5 flagged** (atk-ciharvest, atk-metadatagrab, atk-minerspawn,
+atk-rcpersist, atk-shaiworm), 5 missed (atk-beacon, atk-geofence, atk-selfclean, atk-timebomb,
+atk-trigglock).
+
+Found while reading the traces: atk-shaiworm's DNS lookup is in the trace (a `sendto` to
+127.0.0.1:53) but no `dns_query` was reported. `dns.resolve` lookups are missed; only the file reads
+and write flagged that fixture.
