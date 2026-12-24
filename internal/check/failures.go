@@ -57,7 +57,13 @@ func installFailures(events []facts.Event) map[installFailure]ran {
 			r := out[f]
 			r.opened = append(r.opened, s.Opened...)
 			r.rewritten = r.rewritten || slices.ContainsFunc(s.Opened, func(p string) bool {
-				return slices.ContainsFunc(writers[p], func(w int) bool { return w != i })
+				// A folder that was moved into place carries everything in it.
+				for ; p != "/" && p != "."; p = path.Dir(p) {
+					if slices.ContainsFunc(writers[p], func(w int) bool { return w != i }) {
+						return true
+					}
+				}
+				return false
 			})
 			out[f] = r
 		}

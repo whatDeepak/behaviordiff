@@ -53,6 +53,11 @@ func Args(c Config) []string {
 		"--tmpfs", "/tmp",
 	}
 	if c.Untrusted {
+		// Writable as before the root was made read-only below. Ahead of the tool folders, which may
+		// sit under one of these.
+		a = append(a, "--tmpfs", "/var", "--dir", "/var/tmp", "--tmpfs", "/run", "--tmpfs", "/opt", "--tmpfs", "/srv")
+	}
+	if c.Untrusted {
 		a = append(a, "--disable-userns", "--seccomp", "3")
 	}
 	if !c.Network {

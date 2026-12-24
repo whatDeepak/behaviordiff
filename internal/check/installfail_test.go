@@ -24,7 +24,11 @@ func failing(t *testing.T, which func(side, run string) string) Report {
 				verb, opens = "execve", o
 			}
 			if o, ok := strings.CutPrefix(opens, "written:"); ok {
-				opens = o
+				wrote, read, two := strings.Cut(o, ":")
+				opens, o = wrote, wrote
+				if two {
+					opens = read
+				}
 				trace = `4 execve("/bdiff/sh", ["/bdiff/sh"], 0x1 /* 1 var */) = 0` + "\n" +
 					`4 openat(AT_FDCWD, "/work/` + o + `", O_WRONLY|O_APPEND) = 3` + "\n" + trace
 			}
@@ -66,6 +70,9 @@ func TestFailuresThatMakeACheckInconclusive(t *testing.T) {
 		"running an unknown tool":     func(string, string) string { return "node_modules/other exec:node_modules/.bin/who" },
 		"reading changed data":        func(string, string) string { return "node_modules/other node_modules/dep/package.json" },
 		"code another script wrote":   func(string, string) string { return "node_modules/other written:node_modules/other/install.js" },
+		"inside a moved folder": func(string, string) string {
+			return "node_modules/other written:node_modules/other/lib:node_modules/other/lib/x.js"
+		},
 		"the project running changed": func(string, string) string { return ". node_modules/dep/index.js" },
 		"new side only": func(side, _ string) string {
 			if side == "new" {

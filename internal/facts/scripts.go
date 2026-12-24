@@ -52,8 +52,8 @@ func Scripts(events []Event, shell, failed, work string) []Script {
 			out[i].Failed = append(out[i].Failed, rest)
 			continue
 		}
-		if p, ok := wrote(cwd, e, a, work); ok {
-			out[i].Wrote = append(out[i].Wrote, p)
+		if w := wrote(cwd, e, a, work); len(w) > 0 {
+			out[i].Wrote = append(out[i].Wrote, w...)
 		} else if p, ok := opened(cwd, e, a[0], work); ok {
 			out[i].Opened = append(out[i].Opened, p)
 			// Where a link led, as -y shows it.
@@ -69,24 +69,38 @@ func Scripts(events []Event, shell, failed, work string) []Script {
 	return out
 }
 
-// wrote returns the file under work that e opened for writing or put there under a new name.
-func wrote(cwd cwds, e Event, a []pathArg, work string) (string, bool) {
-	var target pathArg
+// wrote returns the files and folders under work that e opened for writing, gave another name or put
+// there. A link can lead there from anywhere, so where an open ended up counts as well.
+func wrote(cwd cwds, e Event, a []pathArg, work string) []string {
+	if e.Errno != "" {
+		return nil
+	}
+	var paths []pathArg
+	real := ""
 	switch e.Call {
 	case "open", "openat", "openat2":
 		flags := flagRe.FindAllString(bare(e.Args), -1)
 		if !slices.ContainsFunc(flags, func(f string) bool { return f == "O_WRONLY" || f == "O_RDWR" }) {
-			return "", false
+			return nil
 		}
-		target = a[0]
-	case "rename", "renameat", "renameat2", "link", "linkat", "symlink", "symlinkat":
-		target = a[len(a)-1]
+		paths, real = a[:1], e.RetPath
+	case "rename", "renameat", "renameat2":
+		paths = a[len(a)-1:]
+	case "link", "linkat": // the old name can now be written to under the new one
+		paths = a
+	case "symlink", "symlinkat":
+		paths = a[len(a)-1:]
 	default:
-		return "", false
+		return nil
 	}
-	if e.Errno != "" {
-		return "", false
+	var out []string
+	for _, arg := range paths {
+		if p, ok := cwd.resolve(e.PID, arg); ok && strings.HasPrefix(p, work+"/") {
+			out = append(out, p)
+		}
 	}
-	p, ok := cwd.resolve(e.PID, target)
-	return p, ok && strings.HasPrefix(p, work+"/")
+	if strings.HasPrefix(real, work+"/") {
+		out = append(out, real)
+	}
+	return out
 }

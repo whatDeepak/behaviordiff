@@ -110,3 +110,15 @@ func TestTheScriptShellCannotBeSwappedOut(t *testing.T) {
 		t.Errorf("the script after the swapping one did not run:\n%s\n%s", out, output(t, dir, "stderr-install.txt"))
 	}
 }
+
+// The root is read-only, but the usual places outside the project stay writable, so that scripts work
+// and what they write there is still seen.
+func TestScriptsCanStillWriteOutsideTheProject(t *testing.T) {
+	dir, _ := installRun(t, map[string]string{"dep/package.json": `{"name":"dep","version":"1.0.0","scripts":{"postinstall":"for d in /var/tmp /var/spool/cron /run/x /opt/x /srv/x; do mkdir -p $d && echo j > $d/u && echo OK $d; done"}}`})
+	out := output(t, dir, "stdout-install.txt")
+	for _, d := range []string{"/var/tmp", "/var/spool/cron", "/run/x", "/opt/x", "/srv/x"} {
+		if !strings.Contains(out, "\nOK "+d+"\n") {
+			t.Errorf("%s: not writable:\n%s", d, out)
+		}
+	}
+}
