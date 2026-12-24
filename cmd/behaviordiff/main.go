@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"time"
 
@@ -49,6 +50,7 @@ func loadFacts(runDir string) ([]facts.Fact, error) {
 }
 
 func run(args []string, out, errw io.Writer) int {
+	dropNodeModulesFromPath()
 	if len(args) == 0 {
 		fmt.Fprintln(errw, usage)
 		return 2
@@ -238,6 +240,12 @@ func runCheck(args []string, out, errw io.Writer) int {
 	}
 	fmt.Fprintln(errw, "check: writing runs to", o.OutDir)
 	if *baseRef != "" {
+		// Before comparing: a symlink could point both at some other, unchanged project.
+		for _, p := range []string{dir, o.Head} {
+			if err := check.NoSymlinks(p); err != nil {
+				return fail(err)
+			}
+		}
 		// Its own directory: the output directory must stay empty for the runs.
 		tmp, err := os.MkdirTemp("", "behaviordiff-base-")
 		if err != nil {
@@ -273,6 +281,18 @@ func runCheck(args []string, out, errw io.Writer) int {
 	}
 	fmt.Fprint(out, check.Markdown(rep))
 	return rep.ExitCode()
+}
+
+// dropNodeModulesFromPath keeps a dependency that ships a program called node, git or bwrap from
+// being run outside the sandbox, as happens under `npm run`.
+func dropNodeModulesFromPath() {
+	var keep []string
+	for _, d := range filepath.SplitList(os.Getenv("PATH")) {
+		if !slices.Contains(strings.Split(filepath.ToSlash(d), "/"), "node_modules") {
+			keep = append(keep, d)
+		}
+	}
+	os.Setenv("PATH", strings.Join(keep, string(os.PathListSeparator)))
 }
 
 func main() {

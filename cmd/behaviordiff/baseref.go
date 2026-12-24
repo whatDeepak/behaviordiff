@@ -25,6 +25,15 @@ func baseFromRef(dir, ref, out string) (string, error) {
 	git := func(args ...string) ([]byte, error) {
 		return exec.Command("git", append([]string{"-C", dir}, args...)...).Output()
 	}
+	// A project can hold files that make git treat a folder as a repository of its own and answer
+	// for the base commit. It cannot hold a .git folder.
+	gitDir, err := git("rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return "", fmt.Errorf("%s is not in a git repository", dir)
+	}
+	if d := strings.TrimSpace(string(gitDir)); !strings.Contains(d+"/", "/.git/") {
+		return "", fmt.Errorf("git would take %s for a repository, which has no .git folder: refused", d)
+	}
 	var sha string
 	if !strings.HasPrefix(ref, "-") { // git would read it as an option
 		b, err := git("rev-parse", "--verify", "--quiet", ref+"^{commit}")

@@ -154,9 +154,9 @@ func readTrace(name string) ([]facts.Event, error) {
 	return facts.ParseTrace(f)
 }
 
-// noSymlinks refuses a path reached through any symlink. In CI a pull request can plant one anywhere
+// NoSymlinks refuses a path reached through any symlink. In CI a pull request can plant one anywhere
 // in the checkout, and the tool cannot know where the checkout ends.
-func noSymlinks(path string) error {
+func NoSymlinks(path string) error {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return err
@@ -334,7 +334,7 @@ func Run(ctx context.Context, o Options) (Report, error) {
 	}
 	// Anything already there (a symlinked npm-cache or stdout.txt) would be followed.
 	if _, err := os.Lstat(o.OutDir); err == nil {
-		if err := noSymlinks(o.OutDir); err != nil {
+		if err := NoSymlinks(o.OutDir); err != nil {
 			return rep, err
 		}
 		entries, err := os.ReadDir(o.OutDir)
@@ -356,7 +356,7 @@ func Run(ctx context.Context, o Options) (Report, error) {
 		files map[string]string
 	}{{name: "old"}, {name: "new"}}
 	for _, p := range []string{o.Runner.ProjectRoot, o.Base, o.Head} {
-		if err := noSymlinks(p); err != nil {
+		if err := NoSymlinks(p); err != nil {
 			return rep, err
 		}
 	}

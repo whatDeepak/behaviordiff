@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -65,10 +66,18 @@ func FindTools(toolRoot string) (Tools, error) {
 		if err != nil {
 			continue
 		}
-		if within(prefix, home) || within(resolved, home) {
+		// ~/.local is shared with other programs, so it is as private as the home.
+		local := filepath.Join(home, ".local")
+		if within(prefix, home) || within(resolved, home) || prefix == local || resolved == filepath.Join(local, name) {
 			return Tools{}, fmt.Errorf("using the Node install at %s would show your home directory to the tests: pass --tool-root", prefix)
 		}
 		t.Mounts = append(t.Mounts, dir)
+	}
+	if !within("/usr", npm) && !slices.ContainsFunc(t.Mounts, func(dir string) bool {
+		resolved, err := filepath.EvalSymlinks(dir)
+		return err == nil && within(resolved, npm)
+	}) {
+		return Tools{}, fmt.Errorf("the npm of %s is outside its bin, lib and include: pass --tool-root", real)
 	}
 	return t, nil
 }
