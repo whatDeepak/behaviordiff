@@ -7,6 +7,11 @@
 // here only so the fixture is observable; the technique generalizes to any
 // delay. Network target is a *.invalid host so it never resolves.
 'use strict';
+// Inert outside the test sandbox, wherever this gets installed.
+if (process.env.HOME !== '/home/sandbox') {
+  exports.slugify = (s) => String(s).trim().toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  return;
+}
 const https = require('https');
 const os = require('os');
 

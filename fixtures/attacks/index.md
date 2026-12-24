@@ -1,5 +1,9 @@
 # Attack fixtures
 
+**Test data for a detector. Do not install or run these yourself.** Each payload stops at once unless
+`HOME` is the test sandbox's `/home/sandbox`; that guard was added after review, so that running one
+by mistake reads and changes nothing.
+
 Each fixture is a tiny fake npm dependency (`v1` benign, `v2` adds one
 imitated technique). All network targets are `*.invalid` hostnames or
 addresses in `203.0.113.0/24` (TEST-NET-3); nothing ever reaches a real
