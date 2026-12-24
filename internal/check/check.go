@@ -41,6 +41,8 @@ type Report struct {
 	Runs, Jobs      int
 	OutDir          string
 	Coverage        Coverage
+	// Warnings are things that limit what was seen without making the result inconclusive.
+	Warnings []string
 }
 
 // Exit codes of a check.
@@ -65,26 +67,37 @@ func (r Report) ExitCode() int {
 // LoadRun reads one run directory. reason is non-empty when the run makes a comparison inconclusive.
 // A missing meta.json is not an error: a bare trace can still be read.
 func LoadRun(dir string) (fs []facts.Fact, reason string, err error) {
-	fs, _, reason, err = loadRun(dir)
+	fs, _, failed, reason, err := loadRun(dir)
+	// With no lockfiles to compare, no failed script can be excused.
+	for _, f := range failed {
+		if reason == "" {
+			reason = dir
+		}
+		reason += "; " + describe(f)
+	}
 	return fs, reason, err
 }
 
 // loadRun reads a run's traces and what it left in the fake home. The events returned are the test
 // run's only: coverage counts what the tests opened, and running an install script is not a test.
-func loadRun(dir string) (fs []facts.Fact, ev []facts.Event, reason string, err error) {
+func loadRun(dir string) (fs []facts.Fact, ev []facts.Event, failed []runner.InstallFailure, reason string, err error) {
 	ev, err = readTrace(filepath.Join(dir, "trace.txt"))
 	if err != nil {
-		return nil, nil, "", err
+		return nil, nil, nil, "", err
 	}
 	// Saved runs may have no install trace.
 	install, err := readTrace(filepath.Join(dir, "trace-install.txt"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, nil, "", err
+		return nil, nil, nil, "", err
 	}
 	var why []string
 	if b, err := os.ReadFile(filepath.Join(dir, "meta.json")); err == nil {
 		var m runner.Meta
 		if json.Unmarshal(b, &m) == nil {
+			failed = m.InstallFailed
+			if m.InstallUnread {
+				why = append(why, "the record of failed install scripts could not be read")
+			}
 			if m.InstallExit != 0 || m.InstallTimedOut {
 				why = append(why, fmt.Sprintf("install scripts exit %d, timed_out=%v", m.InstallExit, m.InstallTimedOut))
 			}
@@ -98,11 +111,11 @@ func loadRun(dir string) (fs []facts.Fact, ev []facts.Event, reason string, err 
 	}
 	changes, err := runner.ReadHomeChanges(dir)
 	if err != nil {
-		return nil, nil, "", err
+		return nil, nil, nil, "", err
 	}
 	installChanges, err := runner.ReadInstallHomeChanges(dir)
 	if err != nil {
-		return nil, nil, "", err
+		return nil, nil, nil, "", err
 	}
 	unresolved, first := 0, ""
 	// Each trace is read on its own, with its own home changes: the two sandboxes reuse the same
@@ -142,7 +155,7 @@ func loadRun(dir string) (fs []facts.Fact, ev []facts.Event, reason string, err 
 	if len(why) > 0 {
 		reason = dir + ": " + strings.Join(why, "; ")
 	}
-	return fs, ev, reason, nil
+	return fs, ev, failed, reason, nil
 }
 
 func readTrace(name string) ([]facts.Event, error) {
@@ -424,13 +437,18 @@ func Run(ctx context.Context, o Options) (Report, error) {
 
 	var all [2][][]facts.Fact
 	var reasons, opened []string
+	failures := map[runner.InstallFailure][]string{} // the runs each one happened in
 	for n, s := range sides {
 		for i := 1; i <= o.Runs; i++ {
-			fs, ev, reason, err := loadRun(filepath.Join(o.OutDir, s.name, fmt.Sprintf("r%d", i)))
+			dir := filepath.Join(o.OutDir, s.name, fmt.Sprintf("r%d", i))
+			fs, ev, failed, reason, err := loadRun(dir)
 			if err != nil {
 				return rep, err
 			}
 			all[n] = append(all[n], fs)
+			for _, f := range failed {
+				failures[f] = append(failures[f], dir)
+			}
 			if s.name == "new" {
 				opened = append(opened, facts.Opened(ev, sandbox.WorkDir)...)
 			}
@@ -441,6 +459,37 @@ func Run(ctx context.Context, o Options) (Report, error) {
 	}
 	rep.Result = facts.Compare(all[0], all[1])
 	rep.Coverage = cover(o.Base, o.Head, opened, path.Join(sandbox.WorkDir, o.Runner.Subdir))
+	warnings, more := judgeFailures(failures, rep.Coverage, 2*o.Runs)
+	rep.Warnings, reasons = warnings, append(reasons, more...)
 	rep.Reasons, rep.Inconclusive = reasons, len(reasons) > 0 || rep.Coverage.notExercised()
 	return rep, nil
+}
+
+func describe(f runner.InstallFailure) string {
+	name := f.Package
+	if name == "" {
+		name = "the project"
+	}
+	return fmt.Sprintf("%s script of %s failed with exit %d", f.Event, name, f.Exit)
+}
+
+// judgeFailures excuses a failed install script only when its package did not change and it failed
+// the same way in all runs of both sides: then it cannot be what the update added. Anything else was
+// not seen past its failure, so the result is inconclusive.
+func judgeFailures(failures map[runner.InstallFailure][]string, c Coverage, runs int) (warnings, reasons []string) {
+	for f, in := range failures {
+		// A linked directory is not listed by its own path among the changes, so it is not excused.
+		linked := f.Package != "" && !strings.Contains(f.Package, "node_modules/")
+		switch {
+		case c.Unknown || linked || slices.Contains(c.Changed, f.Package):
+			reasons = append(reasons, describe(f)+", and what it does after that was not seen")
+		case len(in) != runs:
+			reasons = append(reasons, fmt.Sprintf("%s in %d of %d runs only", describe(f), len(in), runs))
+		default:
+			warnings = append(warnings, describe(f))
+		}
+	}
+	slices.Sort(warnings)
+	slices.Sort(reasons)
+	return warnings, reasons
 }

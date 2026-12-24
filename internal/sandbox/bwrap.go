@@ -8,6 +8,14 @@ const (
 	HomeDir = "/home/sandbox"
 )
 
+// ScriptShell is where Config.Shell appears inside the sandbox, and FailedScripts is the file in
+// Config.Log that it writes.
+const (
+	ScriptShell   = "/bdiff/sh"
+	logDir        = "/bdiff-log"
+	FailedScripts = logDir + "/failed"
+)
+
 // CacheDir is where Config.Cache appears inside the sandbox.
 const CacheDir = "/npm-cache"
 
@@ -19,6 +27,8 @@ type Config struct {
 	Subdir    string            // working directory below /work
 	Env       map[string]string // the whole environment; nothing is inherited
 	Command   []string
+	Shell     string   // optional host file, mounted read-only and executable at ScriptShell
+	Log       string   // optional host directory, mounted read-write, that the shell writes to
 	Network   bool     // keep the host network: only for the prefetch, which runs no package code
 	Cache     string   // optional host directory, mounted read-write at CacheDir
 	ROFiles   []string // extra host files mounted read-only at the same path
@@ -57,6 +67,12 @@ func Args(c Config) []string {
 		a = append(a, "--ro-bind", d, d)
 	}
 	a = append(a, "--bind", c.Workspace, WorkDir, "--bind", c.Home, HomeDir)
+	if c.Shell != "" {
+		a = append(a, "--ro-bind", c.Shell, ScriptShell)
+	}
+	if c.Log != "" {
+		a = append(a, "--bind", c.Log, logDir)
+	}
 	if c.Cache != "" {
 		a = append(a, "--bind", c.Cache, CacheDir)
 	}

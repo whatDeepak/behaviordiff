@@ -101,6 +101,9 @@ func Extract(events []Event, o Options) []Fact {
 		return "", false
 	}
 	write := func(p string) {
+		if p == "/bdiff-log/failed" { // the script shell's note of a failed install script
+			return
+		}
 		if r, ok := inHome(p); ok {
 			for _, pre := range persistencePrefixes {
 				if r == strings.TrimSuffix(pre, "/") || strings.HasPrefix(r, pre) {
