@@ -331,3 +331,15 @@ Build `e6b15f8`, the same eight projects and lockfile changes, 2 runs per side, 
 - Only axios left the fake home changed: vitest's token file, which the trace had already recorded.
 - The facts differ only in randomly named files and folders (koa's bench folders, vitest's token file), which differ between any two runs.
 - Test counts match for seven projects (axios fails 3 or 4 of 1940 in every run, before and after). winston prints no summary line; its tests fail in all 4 runs, as before.
+
+## Marks for the dependability work (written 2026-12-24, before any change; FROZEN)
+
+Set before steps 1 to 4 of the plan (load every changed package, answer when tests already fail, close
+known gaps, imitate production). Not edited after results are seen.
+
+| What | Mark | Today |
+| --- | --- | --- |
+| 20 benign bumps (`benign/bumps.json`, 5 runs per side) flagged | at most 2 | not measured on current `main` |
+| Malicious fixtures flagged (6), and same-lockfile runs reporting nothing | all 6, nothing | 6 of 6, nothing |
+| The 8 trial projects giving a conclusive answer | at least 6 | 2 |
+| New attack fixtures flagged (10, written without seeing the detector) | at least 8 | not measured |
