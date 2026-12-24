@@ -37,12 +37,23 @@ func clean(s string) string {
 	return b.String()
 }
 
+func isDomain(f facts.Fact) int {
+	if f.Type == facts.DNSQuery && strings.HasPrefix(f.Value, "*.") {
+		return 1
+	}
+	return 0
+}
+
 func list(b *strings.Builder, title string, fs []facts.Fact) {
 	if len(fs) == 0 {
 		return
 	}
 	fmt.Fprintf(b, "\n### %s (%d)\n\n", title, len(fs))
 	shown, listed := map[string]int{}, 0
+	// Domains first: they stand for names too changeable to list, and names sorting before them must
+	// not use up the list.
+	fs = slices.Clone(fs)
+	slices.SortStableFunc(fs, func(a, b facts.Fact) int { return isDomain(b) - isDomain(a) })
 	for _, f := range fs {
 		if shown[f.Type] < maxPerType && b.Len() < maxBytes {
 			value := clean(f.Value)

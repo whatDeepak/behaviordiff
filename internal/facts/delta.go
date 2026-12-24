@@ -1,5 +1,7 @@
 package facts
 
+import "strings"
+
 // Result is the verdict for one old/new pair of run sets.
 type Result struct {
 	// Added: present in every new run and in no old run. These are the reported behaviors.
@@ -50,6 +52,63 @@ func less(a, b Fact) bool {
 	return a.Value < b.Value
 }
 
+// domains returns a fact for each domain that every new run looked something up under and no old run
+// did. A name that carries data differs from run to run, so only its domain can be seen in all of
+// them. A domain an added name already shows is left out, and so is a single label such as "com".
+func domains(old map[Fact]int, newRuns [][]Fact, added map[Fact]bool) []Fact {
+	parents := func(f Fact) (out []Fact) {
+		for name := f.Value; ; {
+			_, rest, ok := strings.Cut(name, ".")
+			if !ok || !strings.Contains(rest, ".") {
+				return out
+			}
+			name = rest
+			out = append(out, Fact{Type: f.Type, Value: rest, Phase: f.Phase})
+		}
+	}
+	known := map[Fact]bool{}
+	for f := range old {
+		if f.Type == DNSQuery {
+			for _, p := range parents(f) {
+				known[p] = true
+			}
+		}
+	}
+	for f := range added {
+		if f.Type == DNSQuery {
+			for _, p := range parents(f) {
+				known[p] = true
+			}
+		}
+	}
+	under := make([][]Fact, len(newRuns))
+	for i, run := range newRuns {
+		for _, f := range run {
+			if f.Type == DNSQuery {
+				under[i] = append(under[i], parents(f)...)
+			}
+		}
+	}
+	every := count(under)
+	// Of the domains that qualify, only the longest says something: the others contain it.
+	covered := map[Fact]bool{}
+	for f, c := range every {
+		if c == len(newRuns) && !known[f] {
+			for _, p := range parents(f) {
+				covered[p] = true
+			}
+		}
+	}
+	var out []Fact
+	for f, c := range every {
+		if c == len(newRuns) && !known[f] && !covered[f] {
+			f.Value = "*." + f.Value
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
 // Compare applies the flag rule (HANDOFF section 6): a fact is reported only if it is absent from
 // every old run and present in every new run.
 func Compare(oldRuns, newRuns [][]Fact) Result {
@@ -72,6 +131,9 @@ func Compare(oldRuns, newRuns [][]Fact) Result {
 		case c != no:
 			uo[f] = true
 		}
+	}
+	for _, f := range domains(co, newRuns, added) {
+		added[f] = true
 	}
 	r.Added, r.Removed, r.UnstableOld, r.UnstableNew = sorted(added), sorted(removed), sorted(uo), sorted(un)
 	return r

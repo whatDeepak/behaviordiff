@@ -1,6 +1,7 @@
 package facts
 
 import (
+	"fmt"
 	"path"
 	"regexp"
 	"sort"
@@ -305,12 +306,17 @@ func dnsQName(s string) (string, bool) {
 			return "", false
 		}
 		l := b[i+1 : i+1+n]
+		// Data put in a name need not look like one. Nothing drops the lookup; a byte that would break
+		// the line or split the label is written as \DDD, as in a zone file.
+		var label strings.Builder
 		for _, c := range l {
-			if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
-				return "", false
+			if c <= ' ' || c >= 0x7f || c == '.' || c == '\\' {
+				fmt.Fprintf(&label, "\\%03d", c)
+			} else {
+				label.WriteByte(c)
 			}
 		}
-		labels = append(labels, strings.ToLower(string(l)))
+		labels = append(labels, strings.ToLower(label.String()))
 		i += 1 + n
 	}
 	if len(labels) == 0 || i+4 > len(b) {
