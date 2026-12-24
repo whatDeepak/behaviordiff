@@ -53,7 +53,7 @@ runs:
     # pull_request_target would run a fork's code in a job that holds secrets and a write token.
     - name: Refuse pull_request_target
       if: github.event_name == 'pull_request_target'
-      shell: bash
+      shell: /bin/bash --noprofile --norc -eo pipefail {0}
       run: |
         echo "::error::behaviordiff runs the pull request's code; use the pull_request event"
         exit 1
@@ -66,13 +66,13 @@ runs:
         node-version: 24
         package-manager-cache: false
     - name: Set up the sandbox
-      shell: bash
+      shell: /bin/bash --noprofile --norc -eo pipefail {0}
       env:
         RUNNER_KIND: ${{ runner.environment }}
-      run: bash "$GITHUB_ACTION_PATH/action/setup.sh"
+      run: /bin/bash "$GITHUB_ACTION_PATH/action/setup.sh"
     - name: Run behaviordiff
       id: check
-      shell: bash
+      shell: /bin/bash --noprofile --norc -eo pipefail {0}
       env:
         BD_PROJECT: ${{ inputs.project }}
         BD_SUBDIR: ${{ inputs.subdir }}
@@ -85,26 +85,26 @@ runs:
         BD_INSTALL_SCRIPTS: ${{ inputs.install-scripts }}
         BD_PR_BASE: ${{ github.event.pull_request.base.sha }}
         BD_PR_HEAD: ${{ github.event.pull_request.head.sha }}
-      run: bash "$GITHUB_ACTION_PATH/action/run.sh"
+      run: /bin/bash "$GITHUB_ACTION_PATH/action/run.sh"
     # The token is only given to this step, never to the one that runs the project's tests.
     - name: Comment on the pull request
       if: inputs.comment == 'true' && github.event_name == 'pull_request' && steps.check.outputs.report != ''
-      shell: bash
+      shell: /bin/bash --noprofile --norc -eo pipefail {0}
       env:
         GH_TOKEN: ${{ inputs.github-token }}
         BD_PR: ${{ github.event.pull_request.number }}
         BD_KEY: ${{ inputs.project }}/${{ inputs.subdir }}
         BD_REPORT: ${{ steps.check.outputs.report }}
-      run: bash "$GITHUB_ACTION_PATH/action/comment.sh"
+      run: /bin/bash "$GITHUB_ACTION_PATH/action/comment.sh"
     - name: Warn that the change was not exercised
       if: steps.check.outputs.not-exercised == 'true'
-      shell: bash
+      shell: /bin/bash --noprofile --norc -eo pipefail {0}
       run: echo "::warning title=behaviordiff::The tests opened no file of any new or changed package, so this change was not checked."
     - name: Result
       if: >-
         inputs.fail-on-findings == 'true' && steps.check.outputs.exit-code != '0' &&
         (steps.check.outputs.not-exercised != 'true' || inputs.fail-on-not-exercised == 'true')
-      shell: bash
+      shell: /bin/bash --noprofile --norc -eo pipefail {0}
       env:
         CODE: ${{ steps.check.outputs.exit-code }}
       run: |

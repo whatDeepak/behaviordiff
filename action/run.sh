@@ -53,6 +53,9 @@ if [ -z "$base" ]; then
   # answer for the base commit. It cannot commit a .git folder.
   gitdir=$(git -C "$dir" rev-parse --absolute-git-dir) || fail "no git repository at the project"
   [[ $gitdir/ == */.git/* ]] || fail "git would take the project's files for a repository, which is refused"
+  # Nor may a submodule in the project's place answer: its history is its own.
+  [ "$(git -C "$dir" rev-parse --show-toplevel)" = "$(git rev-parse --show-toplevel)" ] ||
+    fail "the project is a repository of its own (a submodule?), which is refused"
   # "./" makes git resolve the path from the directory, not from the repository root.
   git -C "$dir" cat-file -e "$ref:./package-lock.json" 2>/dev/null || fail "the base commit has no package-lock.json there"
   if git -C "$dir" cat-file -e "$ref:./npm-shrinkwrap.json" 2>/dev/null; then

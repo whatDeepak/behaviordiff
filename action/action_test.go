@@ -187,3 +187,40 @@ func TestRunScriptChecksTheDirectoryAndThePath(t *testing.T) {
 		t.Errorf("symlinked directory: %q", o)
 	}
 }
+
+// PATH is used to find the shell before any script can clean it.
+func TestActionStepsNameTheShellByPath(t *testing.T) {
+	b, err := os.ReadFile("../action.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		l := strings.TrimSpace(line)
+		if strings.HasPrefix(l, "shell:") && l != "shell: /bin/bash --noprofile --norc -eo pipefail {0}" || strings.HasPrefix(l, "run: bash ") {
+			t.Errorf("found on PATH: %s", l)
+		}
+	}
+}
+
+func TestRunScriptKeepsASubmoduleFromAnsweringForTheBase(t *testing.T) {
+	d := t.TempDir()
+	repo := filepath.Join(d, "repo")
+	os.MkdirAll(filepath.Join(repo, "app"), 0o755)
+	// The root and app lockfiles differ; a submodule put at app shares this history, so it has the base commit.
+	os.WriteFile(filepath.Join(repo, "package-lock.json"), []byte("new\n"), 0o644)
+	os.WriteFile(filepath.Join(repo, "package.json"), []byte("{}\n"), 0o644)
+	os.WriteFile(filepath.Join(repo, "app", "package-lock.json"), []byte("old\n"), 0o644)
+	os.WriteFile(filepath.Join(repo, "app", "package.json"), []byte("{}\n"), 0o644)
+	git := "git -c user.name=t -c user.email=t@t.invalid -c protocol.file.allow=always"
+	sh(t, repo, nil, "bash", "-ec", "git init -q -b main . && git add -A && "+git+" commit -qm old")
+	base := strings.TrimSpace(sh(t, repo, nil, "git", "rev-parse", "HEAD"))
+	sh(t, repo, nil, "bash", "-ec", "git clone -q . ../fork && git rm -rqf app && "+git+" submodule add -q "+filepath.Join(d, "fork")+" app")
+	// The submodule's own checkout holds the "new" lockfile at its root.
+	script, _ := filepath.Abs("run.sh")
+	out := filepath.Join(d, "output")
+	sh(t, ".", []string{"RUNNER_TEMP=" + d, "GITHUB_WORKSPACE=" + repo, "GITHUB_OUTPUT=" + out, "GITHUB_STEP_SUMMARY=" + filepath.Join(d, "summary"),
+		"BD_BINARY=/bin/false", "BD_TOOL_ROOT=/nonexistent", "BD_PROJECT=.", "BD_SUBDIR=app", "BD_BASE_REF=" + base}, "bash", script)
+	if o, _ := os.ReadFile(out); !strings.Contains(string(o), "exit-code=2") {
+		t.Errorf("%q", o)
+	}
+}
