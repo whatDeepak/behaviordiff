@@ -11,7 +11,7 @@ type bump struct {
 	TestCmd                                                  string `json:"test_cmd"`
 }
 
-// The benign set is fixed before any trace is analysed (HANDOFF section 8, Day 1).
+// The benign set is fixed before any trace is analysed.
 func TestBumpList(t *testing.T) {
 	b, err := os.ReadFile("bumps.json")
 	if err != nil {

@@ -58,7 +58,7 @@
 ## Day 7 continued: iteration and re-run (2026-12-22)
 
 - Normalizer v1 (`2495b69`): semver strings in exec argv become `<ver>`, repeated `--conditions` flags are sorted. Tests added.
-- Disk: C: was filling (7 GB free). Moved the WSL disk to D:\WSL (`wsl --manage --move`, nothing lost). The runner now deletes `ws/`, `home/`, `prefetch-home/` after a run (`8c77411`, `--keep-work` keeps them).
+- Disk was filling; moved the disk image to another drive (nothing lost). The runner now deletes `ws/`, `home/`, `prefetch-home/` after a run (`8c77411`, `--keep-work` keeps them).
 - Re-run, all fresh (250 runs): noise 20/20, detection 5/5, false flags 0/20, coverage 7/7 projects. All four thresholds met; none changed.
 - Caveats are in measurements.md and decisions.md. Open: README and demo (only after the user agrees), Limier recheck (network read, ask first), the 45 GB of old `ws/` and `home/` copies under `~/bdiff-runs` (not deleted).
 

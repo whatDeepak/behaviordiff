@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the six malicious fixtures (HANDOFF section 7): sources, v1/v2 tarballs, and old/new host
+# Builds the six malicious fixtures: sources, v1/v2 tarballs, and old/new host
 # projects with lockfiles. It only runs `npm pack` and `npm install --package-lock-only
 # --ignore-scripts` on local `file:` tarballs: no fixture code is executed and nothing touches the
 # registry. Fixture code only ever runs inside the sandbox (Day 2 onward).

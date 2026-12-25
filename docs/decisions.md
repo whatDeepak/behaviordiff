@@ -111,7 +111,7 @@ Open items regardless of the iteration: npm 12 has not been run (only npm 11); t
 
 ## 2026-12-22 Runner deletes per-run work directories (disk)
 
-Day 3 to 6 runs kept `ws/`, `home/` and `prefetch-home/` for every run: about 45 GB for roughly 450 runs, which filled the user's C: drive. The WSL disk image was moved to D:\WSL\Ubuntu-24.04 (`wsl --manage --move`, nothing lost; repo, runs and tests verified afterwards).
+Day 3 to 6 runs kept `ws/`, `home/` and `prefetch-home/` for every run: about 45 GB for roughly 450 runs, which filled the disk. The disk image was moved to another drive (nothing lost; repo, runs and tests verified afterwards).
 
 Change: `runner.Run` now removes `ws/`, `home/` and `prefetch-home/` when a run ends, unless `--keep-work` is given. Kept: `trace.txt`, `stdout.txt`, `stderr.txt`, `meta.json`, `prefetch.log`. Scoring reads only the trace and meta.json, so results are not affected. Test: `TestCleanWorkKeepsEvidenceOnly`, and a real fixture run before and after (same facts). Not a normalizer or rule change.
 
