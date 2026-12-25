@@ -1,0 +1,5 @@
+# The build reads only the Go sources.
+*
+!go.mod
+!cmd
+!internal

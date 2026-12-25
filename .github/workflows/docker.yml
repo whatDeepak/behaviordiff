@@ -1,0 +1,24 @@
+name: docker
+
+# Builds the image. It does not run a check: on Ubuntu hosts the sandbox cannot start inside a
+# container without changing a security setting of the host (docs/docker-test.md).
+on:
+  pull_request:
+    paths: [Dockerfile, .dockerignore, "cmd/**", "internal/**", go.mod, .github/workflows/docker.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build -t behaviordiff .
+      - name: The tools in the image start
+        run: |
+          docker run --rm behaviordiff version
+          docker run --rm --entrypoint sh behaviordiff -ec 'bwrap --version; node --version; npm --version; git --version'

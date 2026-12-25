@@ -2,7 +2,7 @@
 
 **See what a dependency update actually does.** behaviordiff runs your project's own tests under the old lockfile and the new one, in an offline sandbox, and reports only the behaviors the update **added**: processes started, hosts looked up or connected to, secrets read, files written outside the project.
 
-**Preview (v0.1).** It helps a person review an update. It is not a malware detector: a clean result means "nothing new was seen", not "safe". Linux and npm only. Read [Limits](#limits) first.
+**Preview (v0.1).** It helps a person review an update. It is not a malware detector: a clean result means "nothing new was seen", not "safe". Linux (or [Docker Desktop](#run-it-with-docker) on Windows) and npm only. Read [Limits](#limits) first.
 
 ## Demo
 
@@ -36,6 +36,31 @@ behaviordiff check --base-ref main
 ```
 
 The script installs to `~/.local/bin` and checks the download against the release's checksum, which finds a broken download, not a tampered release. To build it yourself instead (Go 1.22): `go install github.com/whatDeepak/behaviordiff/cmd/behaviordiff@v0.1.0`.
+
+## Run it with Docker
+
+For Windows. **Works on Docker Desktop for Windows (x86_64) only:** on Docker on Ubuntu the sandbox does not start, and macOS has not been tried. On Linux, use the binary above. The image is not published: build it from this repository. It is newer than v0.1.0 and needs no Node on your machine.
+
+```
+git clone https://github.com/whatDeepak/behaviordiff
+docker build -t behaviordiff behaviordiff
+```
+
+Then, from your project's folder (a git repository), in PowerShell, with the path of that clone in `$bd`:
+
+```powershell
+$bd = "C:\path\to\behaviordiff"
+docker run --rm --security-opt seccomp=$bd\docker\seccomp.json --security-opt systempaths=unconfined -v "${PWD}:/work/project:ro" behaviordiff check --base-ref main
+```
+
+The report is printed; redirect it to keep it. The project is mounted read-only, and the runs stay inside the container, which is removed afterwards. Put a different test command after `--`. It takes about as long as ten runs of your tests plus two downloads of the dependencies; koa, with 565 tests, took 12 minutes.
+
+**The two `--security-opt` settings make this container weaker than an ordinary one.** The sandbox inside is the same as on Linux, but cannot start without them:
+
+- `seccomp=docker/seccomp.json` is Docker's default system-call filter plus `clone`, `unshare`, `mount`, `umount2` and `pivot_root`, so code in the container can create user namespaces and mounts. Kernel bugs have been reached that way.
+- `systempaths=unconfined` removes Docker's masks on parts of `/proc` and `/sys`.
+
+Tests that need a compiler, Python, a browser or a service will not run in the image, and git worktrees are refused.
 
 ## In CI (GitHub Action)
 
@@ -89,7 +114,7 @@ On one machine (WSL2). The marks were written down before measuring; how, and ev
 - **A hostile package can evade it:** by detecting the sandbox or the loader, waiting for a date or a host name, or printing test counts of its own so that failing tests look the same on both sides (`--strict`, `--no-load`).
 - **Ignored by design:** writes under the workspace, `/tmp`, `/dev`, `/proc`, `/sys` and `~/.npm`; plain file reads are not traced, only opens. Versions in process arguments are not compared.
 - **The sandbox is `bwrap`,** which limits what a test run can reach but is not a virtual machine.
-- **Linux x86_64 and npm only.** No workspaces, pnpm, Yarn or private registries yet ([roadmap](docs/roadmap.md)).
+- **x86_64 and npm only,** on Linux or in [Docker](#run-it-with-docker). No workspaces, pnpm, Yarn or private registries yet ([roadmap](docs/roadmap.md)).
 - **"Opened" is not "executed".** A linter that only reads a changed package counts.
 - The details of what the trace can miss are under [What it can't promise](#what-it-cant-promise).
 

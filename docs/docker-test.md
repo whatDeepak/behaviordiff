@@ -50,7 +50,6 @@ This Docker Desktop already runs containers with the filter off by default, so t
 - macOS. Apple Silicon needs an arm64 build, which has never been run, and tracing is not expected to
   work under x86 emulation.
 - Docker on native Linux with AppArmor, which may need a further setting.
-- A real project: the download step needs network, and the project has to be mounted into the container.
 
 ## A narrow filter instead of none (2026-12-26)
 
@@ -69,7 +68,50 @@ What is still given up, compared with an ordinary container: the package can cre
 and mounts, which Docker blocks by default because kernel bugs have been reached that way, and the
 `/proc` masks are gone. The rest of Docker's filter stays.
 
+## Two real projects (2026-12-26)
+
+yargs and koa from the trial set, mounted read-only from a Windows folder, old side in its own folder
+(`package-lock.json` and `package.json`). Downloads with network, tests offline, narrow filter, 2 runs
+per side.
+
+| Project | Result | Tests, each of 4 runs | Time |
+| --- | --- | --- | --- |
+| koa | nothing added; 3 of 8 changed packages opened by tests, 5 only loaded | 565 passed | 262 s (native: 272 s, same coverage) |
+| yargs | nothing added; the update only removes 16 packages | 848 passed | 214 s (not timed natively here) |
+
+- **Keep `--out` inside the container.** With `--out` on the mounted Windows folder, yargs took 529 s:
+  the runs and npm's cache are then written through the mount. That run also lacked the old
+  `package.json`, so the two times are not an exact comparison.
+- Mounting only the old lockfile does not work when the old `package.json` differs (koa: `npm ci`
+  refused it). Mount the folder holding both.
+- Times are single runs; the yargs run shared the machine with the native koa run.
+
 ## Reading
 
 Workable for x86_64 with the narrow profile. Before offering it: an image with its build and release,
-a real project run with network and a mounted folder, and a run on native Linux Docker.
+a way to get the report out of the container, and a run on native Linux Docker.
+
+
+## The image (2026-12-26)
+
+`Dockerfile` in the repository (ubuntu 24.04, Node 24, npm 11; 325 MB), not published. On Docker
+Desktop for Windows: `scripts/docker-test.sh` passes (the six fixtures, the same lockfile, and a
+project `.npmrc` that tries to skip install scripts); the runner and sandbox tests, with a tool root:
+73 passed and 1 helper skipped. koa with the README's kind
+of command (`check --base-ref`, a CRLF Windows checkout, 5 runs): nothing added, 727 s, partly sharing
+the machine.
+
+Building and reviewing it found faults, now fixed with tests: a project `.npmrc` could give a false clean
+result (also in v0.1.0), and an unchanged lockfile on a CRLF checkout started a full run.
+
+### Native Linux Docker: fail (2026-12-26)
+
+Mark, written before the run: pass with the two settings, or with `apparmor=unconfined` added; fail
+if it needs `--privileged`, an added capability or a change to the host.
+
+On a GitHub `ubuntu-24.04` runner `doctor` failed both ways: `bwrap: Failed to make / slave:
+Permission denied` with the two settings, and `bwrap: loopback: Failed RTM_NEWADDR: Operation not
+permitted` with `apparmor=unconfined`. The likely cause is Ubuntu's restriction on unprivileged user
+namespaces, which is a host setting; this was not confirmed by lifting it. **So the mark is failed:**
+the image is documented for Docker Desktop only, and Linux uses the binary. Other distributions were
+not tried. The workflow now only builds the image; `scripts/docker-test.sh` is run by hand.
