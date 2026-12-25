@@ -25,3 +25,22 @@ not reported.
 Both sides must run the same tests and settings, so the old side gets the new `package.json` with the
 old dependencies. The file is edited in place, because a project's own tests may check how it is
 formatted.
+
+## Loading what the tests do not reach
+
+Most updates change packages the project's tests never open, so there was nothing to compare. Each
+changed package is now loaded by name, and its commands run with `--help`, in its own traced phase. It
+is compared separately, so a behavior seen on load is not hidden by the tests doing something similar.
+
+Limit: this shows what a package does when imported, not what its functions do. A package can also
+detect that it is being loaded this way and do nothing.
+
+## Tests that already fail
+
+Many real projects have a test that fails in the sandbox whatever the dependencies are. If every run on
+both sides fails with the same exit code and the same counts, and the new side still opens the same
+project files, the runs are compared and the report says the tests failed.
+
+Rejected: comparing whenever the exit code matches. A package that no longer loads gives the same exit
+code as one failing test. Limit: a test that fails only sometimes changes the counts, so such a project
+stays inconclusive.
