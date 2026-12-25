@@ -50,7 +50,6 @@ This Docker Desktop already runs containers with the filter off by default, so t
 - macOS. Apple Silicon needs an arm64 build, which has never been run, and tracing is not expected to
   work under x86 emulation.
 - Docker on native Linux with AppArmor, which may need a further setting.
-- A real project: the download step needs network, and the project has to be mounted into the container.
 
 ## A narrow filter instead of none (2026-12-26)
 
@@ -69,7 +68,25 @@ What is still given up, compared with an ordinary container: the package can cre
 and mounts, which Docker blocks by default because kernel bugs have been reached that way, and the
 `/proc` masks are gone. The rest of Docker's filter stays.
 
+## Two real projects (2026-12-26)
+
+yargs and koa from the trial set, mounted read-only from a Windows folder, old side in its own folder
+(`package-lock.json` and `package.json`). Downloads with network, tests offline, narrow filter, 2 runs
+per side.
+
+| Project | Result | Tests, each of 4 runs | Time |
+| --- | --- | --- | --- |
+| koa | nothing added; 3 of 8 changed packages opened by tests, 5 only loaded | 565 passed | 262 s (native: 272 s, same coverage) |
+| yargs | nothing added; the update only removes 16 packages | 848 passed | 214 s (not timed natively here) |
+
+- **Keep `--out` inside the container.** With `--out` on the mounted Windows folder, yargs took 529 s:
+  the runs and npm's cache are then written through the mount. That run also lacked the old
+  `package.json`, so the two times are not an exact comparison.
+- Mounting only the old lockfile does not work when the old `package.json` differs (koa: `npm ci`
+  refused it). Mount the folder holding both.
+- Times are single runs; the yargs run shared the machine with the native koa run.
+
 ## Reading
 
 Workable for x86_64 with the narrow profile. Before offering it: an image with its build and release,
-a real project run with network and a mounted folder, and a run on native Linux Docker.
+a way to get the report out of the container, and a run on native Linux Docker.
