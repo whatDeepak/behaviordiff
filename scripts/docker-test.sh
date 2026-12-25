@@ -1,5 +1,5 @@
 #!/bin/sh
-# Checks a built image against the inert fixtures. Run inside it, with the repository at /src:
+# Checks a built image against the inert fixtures, by hand: no workflow runs it. Run inside it, with the repository at /src:
 #   docker run --rm --network none <the two --security-opt> -v "$PWD:/src:ro" --entrypoint sh IMAGE /src/scripts/docker-test.sh
 set -u
 failed=0

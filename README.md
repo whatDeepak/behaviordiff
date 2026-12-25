@@ -2,7 +2,7 @@
 
 **See what a dependency update actually does.** behaviordiff runs your project's own tests under the old lockfile and the new one, in an offline sandbox, and reports only the behaviors the update **added**: processes started, hosts looked up or connected to, secrets read, files written outside the project.
 
-**Preview (v0.1).** It helps a person review an update. It is not a malware detector: a clean result means "nothing new was seen", not "safe". Linux (or [Docker](#run-it-with-docker) on Windows) and npm only. Read [Limits](#limits) first.
+**Preview (v0.1).** It helps a person review an update. It is not a malware detector: a clean result means "nothing new was seen", not "safe". Linux (or [Docker Desktop](#run-it-with-docker) on Windows) and npm only. Read [Limits](#limits) first.
 
 ## Demo
 
@@ -39,7 +39,7 @@ The script installs to `~/.local/bin` and checks the download against the releas
 
 ## Run it with Docker
 
-For a machine without Linux. **Tried on Docker Desktop for Windows (x86_64) only;** macOS has not been tried. The image is not published: build it from this repository. It is newer than v0.1.0 and needs no Node on your machine.
+For Windows. **Works on Docker Desktop for Windows (x86_64) only:** on Docker on Ubuntu the sandbox does not start, and macOS has not been tried. On Linux, use the binary above. The image is not published: build it from this repository. It is newer than v0.1.0 and needs no Node on your machine.
 
 ```
 git clone https://github.com/whatDeepak/behaviordiff
@@ -53,13 +53,6 @@ $bd = "C:\path\to\behaviordiff"
 docker run --rm --security-opt seccomp=$bd\docker\seccomp.json --security-opt systempaths=unconfined -v "${PWD}:/work/project:ro" behaviordiff check --base-ref main
 ```
 
-In a Linux shell:
-
-```sh
-bd=/path/to/behaviordiff
-docker run --rm --security-opt seccomp="$bd/docker/seccomp.json" --security-opt systempaths=unconfined -v "$PWD:/work/project:ro" behaviordiff check --base-ref main
-```
-
 The report is printed; redirect it to keep it. The project is mounted read-only, and the runs stay inside the container, which is removed afterwards. Put a different test command after `--`. It takes about as long as ten runs of your tests plus two downloads of the dependencies; koa, with 565 tests, took 12 minutes.
 
 **The two `--security-opt` settings make this container weaker than an ordinary one.** The sandbox inside is the same as on Linux, but cannot start without them:
@@ -67,7 +60,7 @@ The report is printed; redirect it to keep it. The project is mounted read-only,
 - `seccomp=docker/seccomp.json` is Docker's default system-call filter plus `clone`, `unshare`, `mount`, `umount2` and `pivot_root`, so code in the container can create user namespaces and mounts. Kernel bugs have been reached that way.
 - `systempaths=unconfined` removes Docker's masks on parts of `/proc` and `/sys`.
 
-On Linux, use the binary above where you can: it needs neither. Tests that need a compiler, Python, a browser or a service will not run in the image, and git worktrees are refused.
+Tests that need a compiler, Python, a browser or a service will not run in the image, and git worktrees are refused.
 
 ## In CI (GitHub Action)
 

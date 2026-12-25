@@ -104,4 +104,14 @@ the machine.
 Building and reviewing it found faults, now fixed with tests: a project `.npmrc` could give a false clean
 result (also in v0.1.0), and an unchanged lockfile on a CRLF checkout started a full run.
 
-Native Linux Docker is checked by `.github/workflows/docker.yml`; not run yet.
+### Native Linux Docker: fail (2026-12-26)
+
+Mark, written before the run: pass with the two settings, or with `apparmor=unconfined` added; fail
+if it needs `--privileged`, an added capability or a change to the host.
+
+On a GitHub `ubuntu-24.04` runner `doctor` failed both ways: `bwrap: Failed to make / slave:
+Permission denied` with the two settings, and `bwrap: loopback: Failed RTM_NEWADDR: Operation not
+permitted` with `apparmor=unconfined`. The likely cause is Ubuntu's restriction on unprivileged user
+namespaces, which is a host setting; this was not confirmed by lifting it. **So the mark is failed:**
+the image is documented for Docker Desktop only, and Linux uses the binary. Other distributions were
+not tried. The workflow now only builds the image; `scripts/docker-test.sh` is run by hand.

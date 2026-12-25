@@ -1,4 +1,4 @@
-# behaviordiff in a container, for machines without Linux. How to run it: README, "Run it with Docker".
+# behaviordiff in a container, for Docker Desktop on Windows. How to run it: README, "Run it with Docker".
 FROM golang:1.22@sha256:1cf6c45ba39db9fd6db16922041d074a63c935556a05c5ccb62d181034df7f02 AS build
 WORKDIR /src
 COPY go.mod ./
