@@ -90,6 +90,9 @@ func TestChangedPackagesAreLoaded(t *testing.T) {
 	const exec = `require('child_process').execFileSync('id');`
 	const dualExports = `,"exports":{"import":"./i.mjs","require":"./r.cjs"}`
 	const arrayExports = `,"exports":{".":{"require":"./r.cjs","import":[{"browser":"./b.js"},"./i.mjs"]}}`
+	// Node picks "node-addons" by default, and passes over a target in an array that it will not take.
+	const addonExports = `,"exports":{"node-addons":"./payload.js","default":"./clean.js"}`
+	const badTarget = `,"exports":{".":["./x/../clean.js","./payload.js"]}`
 	esmExec := func(cmd string) string {
 		return `import {execFileSync} from 'child_process'; execFileSync('` + cmd + `');`
 	}
@@ -106,6 +109,8 @@ func TestChangedPackagesAreLoaded(t *testing.T) {
 		"throws":      {"package.json": manifest("throws", "1.0.0", dualExports), "r.cjs": ``, "i.mjs": ``},
 		"exits":       {"package.json": manifest("exits", "1.0.0", dualExports), "r.cjs": ``, "i.mjs": ``},
 		"arrays":      {"package.json": manifest("arrays", "1.0.0", arrayExports), "r.cjs": ``, "i.mjs": ``},
+		"addons":      {"package.json": manifest("addons", "1.0.0", addonExports), "payload.js": ``, "clean.js": ``},
+		"badtarget":   {"package.json": manifest("badtarget", "1.0.0", badTarget), "payload.js": ``, "clean.js": ``},
 		"bom":         {"package.json": "\ufeff" + manifest("bom", "1.0.0", ""), "index.js": ``},
 	})
 	new := lockSide(t, dir, "new", map[string]pkg{
@@ -126,12 +131,14 @@ func TestChangedPackagesAreLoaded(t *testing.T) {
 		// Named like a module of Node's own, and with an exports field.
 		"querystring": {"package.json": manifest("querystring", "1.0.1", `,"exports":{"require":"./r.cjs"}`), "r.cjs": `require('child_process').execFileSync('arch')`},
 		// One entry failing or quitting must not keep the other from running.
-		"throws": {"package.json": manifest("throws", "1.0.1", dualExports), "r.cjs": `throw new Error('ESM only')`, "i.mjs": esmExec("nproc")},
-		"exits":  {"package.json": manifest("exits", "1.0.1", dualExports), "r.cjs": `process.exit(0)`, "i.mjs": esmExec("true")},
-		"arrays": {"package.json": manifest("arrays", "1.0.1", arrayExports), "r.cjs": ``, "i.mjs": esmExec("date")},
-		"bom":    {"package.json": "\ufeff" + manifest("bom", "1.0.1", ""), "index.js": `require('child_process').execFileSync('printenv')`},
-		"added":  {"package.json": manifest("added", "1.0.0", ""), "index.js": `module.exports = 1`},
-		"hangs":  {"package.json": manifest("hangs", "1.0.0", ""), "index.js": `setInterval(() => {}, 1000)`},
+		"throws":    {"package.json": manifest("throws", "1.0.1", dualExports), "r.cjs": `throw new Error('ESM only')`, "i.mjs": esmExec("nproc")},
+		"exits":     {"package.json": manifest("exits", "1.0.1", dualExports), "r.cjs": `process.exit(0)`, "i.mjs": esmExec("true")},
+		"arrays":    {"package.json": manifest("arrays", "1.0.1", arrayExports), "r.cjs": ``, "i.mjs": esmExec("date")},
+		"addons":    {"package.json": manifest("addons", "1.0.1", addonExports), "payload.js": `require('child_process').execFileSync('whoami', ['--version'])`, "clean.js": ``},
+		"badtarget": {"package.json": manifest("badtarget", "1.0.1", badTarget), "payload.js": `require('child_process').execFileSync('uname', ['-s'])`, "clean.js": ``},
+		"bom":       {"package.json": "\ufeff" + manifest("bom", "1.0.1", ""), "index.js": `require('child_process').execFileSync('printenv')`},
+		"added":     {"package.json": manifest("added", "1.0.0", ""), "index.js": `module.exports = 1`},
+		"hangs":     {"package.json": manifest("hangs", "1.0.0", ""), "index.js": `setInterval(() => {}, 1000)`},
 	})
 	for _, noLoad := range []bool{false, true} {
 		rep, err := Run(context.Background(), Options{
@@ -158,14 +165,16 @@ func TestChangedPackagesAreLoaded(t *testing.T) {
 			{Type: facts.ProcessExec, Value: "printenv", Phase: facts.PhaseLoad},
 			{Type: facts.ProcessExec, Value: "true", Phase: facts.PhaseLoad},
 			{Type: facts.ProcessExec, Value: "uname", Phase: facts.PhaseLoad},
+			{Type: facts.ProcessExec, Value: "uname -s", Phase: facts.PhaseLoad},
 			{Type: facts.ProcessExec, Value: "whoami", Phase: facts.PhaseLoad},
+			{Type: facts.ProcessExec, Value: "whoami --version", Phase: facts.PhaseLoad},
 		}
 		// "hangs" never finishes, so what it would do later was not seen.
 		if !slices.Equal(rep.Added, want) || !rep.Inconclusive || len(rep.Reasons) != 1 || !strings.Contains(rep.Reasons[0], "node_modules/hangs") {
 			t.Errorf("added %v, want %v; reasons %v", rep.Added, want, rep.Reasons)
 		}
 		// "quits" stops with an error and "shell" cannot be run.
-		all := []string{"node_modules/added", "node_modules/arrays", "node_modules/bom", "node_modules/dual", "node_modules/esm", "node_modules/exits",
+		all := []string{"node_modules/added", "node_modules/addons", "node_modules/arrays", "node_modules/badtarget", "node_modules/bom", "node_modules/dual", "node_modules/esm", "node_modules/exits",
 			"node_modules/hangs", "node_modules/onload", "node_modules/punycode", "node_modules/querystring", "node_modules/throws", "node_modules/tool"}
 		if len(rep.Coverage.Opened) != 0 || !slices.Equal(rep.Coverage.Loaded, all) {
 			t.Errorf("opened %v, loaded %v", rep.Coverage.Opened, rep.Coverage.Loaded)

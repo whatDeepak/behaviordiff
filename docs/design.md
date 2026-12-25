@@ -32,6 +32,9 @@ Most updates change packages the project's tests never open, so there was nothin
 changed package is now loaded, through `require` and through `import`, and its commands run with `--help`, in its own traced phase. It
 is compared separately, so a behavior seen on load is not hidden by the tests doing something similar.
 
+Node chooses the file for `require` and `import`, not this tool: the package is linked under a made-up
+name and loaded by it. Copying the `exports` rules was tried and got conditions and targets wrong.
+
 Limit: this shows what a package does when imported, not what its functions do. A package can also
 detect that it is being loaded this way and do nothing.
 

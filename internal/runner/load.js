@@ -55,10 +55,10 @@ async function all() {
   for (const key of JSON.parse(fs.readFileSync(path.join(__dirname, 'list.json')))) {
     const pkg = read(key);
     if (!pkg) continue; // not installed on this side
-    // Each entry gets its own process, so that one that throws or quits does not hide the other.
-    const [required, imported] = entries(key, pkg);
-    if (required) await child(['--require', required, key], key);
-    if (imported && imported !== required) await child(['--import', imported, key], key);
+    // `require` and `import` each get their own process, so that one that throws or quits does not
+    // hide the other. Without `exports` both give the same file.
+    await child(['--require', key], key);
+    if (pkg.exports !== undefined) await child(['--import', key], key);
     const bins = typeof pkg.bin === 'string' ? [pkg.bin] : Object.values(pkg.bin || {});
     for (const bin of bins) {
       const file = path.resolve(key, String(bin));
@@ -67,59 +67,30 @@ async function all() {
   }
 }
 
-// entry is what Node would open for the package's name under the given conditions.
-const entry = (e, conditions) => {
-  if (typeof e === 'string') return e.startsWith('./') ? e : undefined;
-  if (!e) return undefined;
-  if (Array.isArray(e)) {
-    for (const item of e) {
-      const found = entry(item, conditions);
-      if (found) return found;
-    }
-    return undefined;
-  }
-  if (e['.'] !== undefined) return entry(e['.'], conditions);
-  for (const [condition, value] of Object.entries(e)) {
-    if (conditions.includes(condition)) {
-      const found = entry(value, conditions);
-      if (found) return found;
-    }
-  }
-  return undefined;
-};
-
-// entries are the files `require` and `import` of the package give. They are named by path, since a
-// package named like one of Node's own modules cannot be asked for by name.
-function entries(key, pkg) {
-  const dir = path.resolve(key);
-  if (pkg.exports === undefined || pkg.exports === null) return [dir, undefined];
-  return [
-    ['node', 'require', 'module-sync', 'default'],
-    ['node', 'import', 'module-sync', 'default'],
-  ].map((conditions) => {
-    const found = entry(pkg.exports, conditions);
-    return found && path.resolve(dir, found);
-  });
-}
-
-// load runs a file as `require` does, or as `import` does where `require` cannot take it.
-async function load(file, imported) {
+// load runs what `require` or `import` of the package gives. Node does the resolving, so that its own
+// rules decide which file that is: the package is linked under a name of its own, since one named
+// like a module of Node's cannot be asked for by name.
+async function load(key, imported) {
+  const name = 'bdiff-loaded-package';
+  const dir = fs.mkdtempSync('/tmp/bdiff-load-');
+  fs.mkdirSync(`${dir}/node_modules`);
+  fs.symlinkSync(path.resolve(key), `${dir}/node_modules/${name}`);
   if (!imported) {
     try {
-      require(file);
+      Module.createRequire(`${dir}/load.js`)(name);
       return;
     } catch (e) {
       if (!/^ERR_REQUIRE_/.test(e.code)) throw e; // ESM with a top-level await
-      file = require.resolve(file);
     }
   }
-  await import(pathToFileURL(file).href);
+  fs.writeFileSync(`${dir}/load.mjs`, `import '${name}';\n`);
+  await import(pathToFileURL(`${dir}/load.mjs`).href);
 }
 
 const [mode, target, key] = process.argv.slice(2);
 if (mode === '--require' || mode === '--import') {
   load(target, mode === '--import').then(
-    () => note('/bdiff-loaded', key),
+    () => note('/bdiff-loaded', target),
     () => {
       process.exitCode = 1;
     },
