@@ -147,3 +147,14 @@ func TestDoctor(t *testing.T) {
 		}
 	}
 }
+
+// A Windows checkout ends lines with CRLF while git keeps LF: the lockfile is still the same.
+func TestCheckSaysUnchangedOnACRLFCheckout(t *testing.T) {
+	dir := repo(t)
+	sh(t, dir, "git checkout -q -- app && sed -i 's/$/\\r/' app/package-lock.json app/package.json")
+	var out, errw bytes.Buffer
+	code := run([]string{"check", "--project", dir, "--subdir", "app", "--base-ref", "main", "--runs", "1", "--no-load", "--out", t.TempDir(), "--", "true"}, &out, &errw)
+	if code != 0 || !strings.Contains(out.String(), "did not change") {
+		t.Errorf("code=%d\n%s\n%s", code, out.String(), errw.String())
+	}
+}

@@ -82,5 +82,8 @@ func sameFile(a, b string) (bool, error) {
 		return false, fmt.Errorf("lockfile %s is not a regular file", b)
 	}
 	y, err := os.ReadFile(b)
-	return bytes.Equal(x, y), err
+	// A Windows checkout ends lines with CRLF where git keeps LF. JSON escapes a line break inside
+	// a string, so dropping the CR cannot make two different lockfiles equal.
+	lf := func(b []byte) []byte { return bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n")) }
+	return bytes.Equal(lf(x), lf(y)), err
 }
