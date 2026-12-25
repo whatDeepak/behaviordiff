@@ -158,3 +158,11 @@ Prefetch runs on the host with the network, on files a pull request author contr
 - Official actions are pinned by commit. Node 24 and npm 11 are installed from the npm registry into a tool root.
 - `fail-on-findings` defaults to true.
 - After review: the old side gets the head's package.json with the base's dependency fields; a shrinkwrap on either side is an error; `pull_request_target` is refused; the base is the commit the pull request was merged into for the checkout.
+
+## A change that was only loaded counts as clean (2026-12-25, user's decision)
+
+If nothing was added and a changed package was loaded, though no test opened it, the result is clean
+(exit 0) and the report says it was only loaded. The alternative, inconclusive, would leave 2 of the 8
+trial projects with an answer instead of 6. The cost: what such a package does when its functions are
+used is not seen.
+

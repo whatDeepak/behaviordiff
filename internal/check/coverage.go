@@ -1,6 +1,7 @@
 package check
 
 import (
+	"cmp"
 	"encoding/json"
 	"os"
 	"path"
@@ -13,6 +14,7 @@ import (
 type Coverage struct {
 	Changed []string // lockfile entries that are new or differ
 	Opened  []string // those with a file opened or executed in some new run
+	Loaded  []string // changed packages no test opened, run when loaded directly
 	Removed int      // entries only in the base lockfile
 	Unknown bool     // a lockfile has no "packages" map, so nothing above is filled in
 	removed []string // the keys counted in Removed
@@ -20,7 +22,7 @@ type Coverage struct {
 }
 
 func (c Coverage) notExercised() bool {
-	return c.Unknown || (len(c.Changed) > 0 && len(c.Opened) == 0)
+	return c.Unknown || (len(c.Changed) > 0 && len(c.Opened)+len(c.Loaded) == 0)
 }
 
 // toolState says whether a command in node_modules/.bin comes only from unchanged packages.
@@ -85,6 +87,47 @@ func installed(lockfile string) (map[string]lockEntry, bool) {
 		}
 	}
 	return out, true
+}
+
+// loadLists returns, for each side, the lockfile keys to load: every package the head adds or
+// changes, and for the old side its counterpart, which npm may have placed elsewhere. Both are nil
+// when there is nothing to load or the lockfiles cannot say.
+func loadLists(base, head string) (lists [2][]string) {
+	b, okB := installed(base)
+	h, okH := installed(head)
+	if !okB || !okH {
+		return lists
+	}
+	name := func(k string) string { return k[strings.LastIndex(k, "node_modules/")+len("node_modules/"):] }
+	elsewhere := map[string]string{}
+	keys := make([]string, 0, len(b))
+	for k := range b {
+		keys = append(keys, k)
+	}
+	slices.SortFunc(keys, func(x, y string) int { return cmp.Or(len(x)-len(y), strings.Compare(x, y)) })
+	for _, k := range keys {
+		if _, ok := elsewhere[name(k)]; !ok {
+			elsewhere[name(k)] = k
+		}
+	}
+	old, new := []string{}, []string{}
+	for k, e := range h {
+		if was, ok := b[k]; ok && was == e {
+			continue
+		}
+		new = append(new, k)
+		if _, ok := b[k]; ok {
+			old = append(old, k)
+		} else if other, ok := elsewhere[name(k)]; ok {
+			old = append(old, other)
+		}
+	}
+	if len(new) == 0 {
+		return lists
+	}
+	slices.Sort(old)
+	slices.Sort(new)
+	return [2][]string{slices.Compact(old), new}
 }
 
 // owner returns the lockfile entry a file below the project belongs to and its path inside it.

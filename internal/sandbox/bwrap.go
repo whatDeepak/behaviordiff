@@ -11,6 +11,7 @@ const (
 // ScriptShell is where Config.Shell appears inside the sandbox. Nothing exists below FailedScripts:
 // the shell asks for paths there to note a failed script in the trace.
 const (
+	Loader        = "/bdiff/load" // where Config.Loader appears
 	ScriptShell   = "/bdiff/sh"
 	FailedScripts = "/bdiff-failed"
 )
@@ -27,6 +28,7 @@ type Config struct {
 	Env       map[string]string // the whole environment; nothing is inherited
 	Command   []string
 	Shell     string   // optional host file, mounted read-only and executable at ScriptShell
+	Loader    string   // optional host directory, mounted read-only at Loader
 	Network   bool     // keep the host network: only for the prefetch, which runs no package code
 	Cache     string   // optional host directory, mounted read-write at CacheDir
 	ROFiles   []string // extra host files mounted read-only at the same path
@@ -72,6 +74,9 @@ func Args(c Config) []string {
 	a = append(a, "--bind", c.Workspace, WorkDir, "--bind", c.Home, HomeDir)
 	if c.Shell != "" {
 		a = append(a, "--ro-bind", c.Shell, ScriptShell)
+	}
+	if c.Loader != "" {
+		a = append(a, "--ro-bind", c.Loader, Loader)
 	}
 	if c.Cache != "" {
 		a = append(a, "--bind", c.Cache, CacheDir)

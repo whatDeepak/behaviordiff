@@ -6,6 +6,7 @@ package runner
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,6 +35,9 @@ type Options struct {
 	KeepWork bool              // keep ws/, home/ and prefetch-home/ after the run (default: delete them to save disk)
 	// SkipInstallScripts leaves out the traced `npm rebuild` that runs the dependencies' install scripts.
 	SkipInstallScripts bool
+	// Load lists lockfile keys, such as node_modules/x, to load after the tests in a third traced
+	// phase. Nil leaves the phase out; empty runs it with nothing, so that two sides stay comparable.
+	Load []string
 }
 
 // applyOverlay replaces files in the workspace copy. The destination is removed first, so a symlink
@@ -79,11 +83,17 @@ type Meta struct {
 	InstallExit     int  `json:"install_exit"`
 	InstallTimedOut bool `json:"install_timed_out"`
 	// Files that decide what the tests run and that the install scripts changed.
-	InstallChanged []string  `json:"install_changed,omitempty"`
-	Started        time.Time `json:"started"`
-	DurationMs     int64     `json:"duration_ms"`
-	CanaryPaths    []string  `json:"canary_paths"`
+	InstallChanged []string `json:"install_changed,omitempty"`
+	// The traced loading of changed packages after the tests; its trace is trace-load.txt.
+	LoadExit     int       `json:"load_exit"`
+	LoadTimedOut bool      `json:"load_timed_out"`
+	Started      time.Time `json:"started"`
+	DurationMs   int64     `json:"duration_ms"`
+	CanaryPaths  []string  `json:"canary_paths"`
 }
+
+//go:embed load.js
+var loader []byte
 
 const basePath = "/usr/local/bin:/usr/bin:/bin"
 
@@ -98,6 +108,11 @@ const (
 	homeChangesFile        = "home-changes.json"
 	installHomeChangesFile = "home-changes-install.json"
 )
+
+// ReadLoadHomeChanges is ReadHomeChanges for the loading of changed packages.
+func ReadLoadHomeChanges(dir string) (HomeChanges, error) {
+	return readChanges(filepath.Join(dir, "home-changes-load.json"))
+}
 
 // ReadHomeChanges returns what the test run left in the home, and ReadInstallHomeChanges what the
 // install scripts did. A trace saved without the file has no changes to report.
@@ -295,8 +310,36 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 	m.DurationMs = time.Since(m.Started).Milliseconds()
 
 	// The trace shows only the paths a call was given, so what lasts is also read from the home itself.
-	if _, err := compareHome(home, before, filepath.Join(out, homeChangesFile)); err != nil {
+	if before, err = compareHome(home, before, filepath.Join(out, homeChangesFile)); err != nil {
 		return m, err
+	}
+
+	// Phase 3: load what changed, after the tests so that it cannot change what they do.
+	if o.Load != nil {
+		dir := filepath.Join(out, "loader")
+		list, err := json.Marshal(o.Load)
+		if err != nil {
+			return m, err
+		}
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			return m, err
+		}
+		for name, body := range map[string][]byte{"load.js": loader, "list.json": list} {
+			if err := os.WriteFile(filepath.Join(dir, name), body, 0o644); err != nil {
+				return m, err
+			}
+		}
+		load := cfg
+		load.Loader = dir
+		load.Command = []string{"/bin/bash", "--norc", "-c", waitAll, "bash", filepath.Join(tools.Bin, "node"), sandbox.Loader + "/load.js"}
+		t, err := traced(ctx, out, "-load", bwrap, load, o.Timeout)
+		if err != nil {
+			return m, fmt.Errorf("load packages: %w", err)
+		}
+		m.LoadExit, m.LoadTimedOut = t.exit, t.timedOut
+		if _, err := compareHome(home, before, filepath.Join(out, "home-changes-load.json")); err != nil {
+			return m, err
+		}
 	}
 	mb, _ := json.MarshalIndent(m, "", "  ")
 	return m, os.WriteFile(filepath.Join(out, "meta.json"), append(mb, '\n'), 0o644)

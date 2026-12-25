@@ -27,6 +27,12 @@ inputs:
   install-scripts:
     description: Run the dependencies' install scripts, traced and offline, before the tests.
     default: "true"
+  load:
+    description: Load each new or changed package after the tests, traced and offline, so one no test reaches is still run.
+    default: "true"
+  strict:
+    description: Treat failing tests as inconclusive even when they failed the same way before the change.
+    default: "false"
   comment:
     description: Post the report as a pull request comment (needs pull-requests write).
     default: "true"
@@ -83,6 +89,8 @@ runs:
         BD_RUNS: ${{ inputs.runs }}
         BD_JOBS: ${{ inputs.jobs }}
         BD_INSTALL_SCRIPTS: ${{ inputs.install-scripts }}
+        BD_LOAD: ${{ inputs.load }}
+        BD_STRICT: ${{ inputs.strict }}
         BD_PR_BASE: ${{ github.event.pull_request.base.sha }}
         BD_PR_HEAD: ${{ github.event.pull_request.head.sha }}
       run: /bin/bash "$GITHUB_ACTION_PATH/action/run.sh"

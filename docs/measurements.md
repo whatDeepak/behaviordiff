@@ -408,3 +408,58 @@ atk-shaiworm now also reports `*.exfil.supplychain-telemetry.invalid`. The 20 up
 projects were not re-run; only b17 of the updates.
 
 Not seen: varying names under a domain the old version already looked something up under.
+
+## Loading changed packages and comparing tests that already fail (2026-12-25, code of `1a35dbf`)
+
+Run in two lanes on one machine, so times are not comparable with earlier runs.
+
+- 6 malicious fixtures: all flagged. Same lockfile: nothing added.
+- 20 benign bumps, 5 runs per side: **0 flagged, 12 conclusive, 8 inconclusive**, the same counts as the
+  baseline. b01 to b05 (sinon): one test fails in some runs and not others, on both sides, so the counts
+  differ. b16 to b18 (cookie): the `top-sites` postinstall fails offline after opening changed code.
+  b10 is now conclusive (it fails the same way before and after); b03, conclusive before, hit the flaky
+  test this time. One conclusive bump, b20, rests on loading alone.
+- 10 attack fixtures: **5 flagged, the same five. The mark (8) is missed.** Loading added `(on load)`
+  facts to atk-shaiworm only.
+- 8 trial projects, 2 runs per side, nothing added:
+
+| Project | Result | Changed | Opened by tests | Only loaded |
+| --- | --- | --- | --- | --- |
+| koa | clean | 8 | 3 | 5 |
+| axios | clean, tests fail the same way before and after | 23 | 4 | 2 |
+| yargs | clean (16 packages removed, none changed) | 0 | 0 | 0 |
+| commander | clean | 28 | 0 | 26 |
+| mocha | clean | 1 | 0 | 1 |
+| hexo | clean | 1 | 0 | 1 |
+| stylelint | clean | 2 | 0 | 2 |
+| winston | inconclusive | 1 | 1 | 0 |
+
+The packages of axios and commander in neither column are other systems' binaries and type-only
+packages.
+
+**Against the mark: 7 of 8 conclusive as the tool counts it (mark 6). Only 3 if loading alone did not
+count** (koa, axios, yargs). Before this work: 2.
+
+winston, read by hand: the old side fails two tests in both runs, the new side one (`tailFile` passes
+after the update, which changes one package). The counts differ, so it stays inconclusive.
+
+## The same measurements after the loader fixes (2026-12-25, code of `9a58782`)
+
+A review of the loader found seven ways a changed file could go unrun with a clean result. Fixed, then
+everything above was run again the same way.
+
+- Fixtures: all 6 flagged, same lockfile nothing. Attack fixtures: the same 5 of 10.
+- 20 benign bumps: 0 flagged, **15 conclusive, 5 inconclusive** (b02, b05: the flaky sinon test;
+  b16 to b18: `top-sites`).
+- 8 trial projects: **6 conclusive** (commander, mocha, yargs, hexo, koa, stylelint). axios and winston
+  are inconclusive: their failure counts differ between runs, on the old side too for axios.
+
+**Do not read the differences from the run above as an effect of the fixes.** They come from flaky
+tests. b01, b03 and b04 had no failing test this time. winston's old side failed one test and its new
+side two, the reverse of the run above, so the earlier reading that the update made `tailFile` pass
+was wrong.
+
+**Against the mark: 6 of 8, exactly the mark, and only with loading counted.** With tests alone it is
+2 (koa, yargs), the same as before this work. Four of the six (commander, mocha, hexo, stylelint) rest
+on loading only.
+
