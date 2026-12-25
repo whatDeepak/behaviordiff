@@ -15,3 +15,44 @@ Windows users?
 Every loosened Docker setting is listed with what it gives up. Only the repository's own inert
 fixtures are run. A pass on Windows (Docker Desktop) says nothing about macOS on ARM, which has not
 been tried.
+
+## Result (2026-12-25)
+
+Docker Desktop 27.4.0 on Windows (x86_64, kernel 5.15 WSL2). Image built offline from `ubuntu:24.04`
+plus `bwrap`, `strace` and Node copied from the development machine. Runs used a non-root user and
+`--network none`.
+
+| Docker settings | Outcome |
+| --- | --- |
+| Standard syscall filter (`seccomp=builtin`) | sandbox cannot start: no new user namespace |
+| `seccomp=unconfined` | inconclusive: `bwrap` cannot write `/proc/sys/user/max_user_namespaces` |
+| `seccomp=unconfined` and `systempaths=unconfined` | works |
+
+| Mark | Outcome |
+| --- | --- |
+| Works | **pass**: 6 of 6 fixtures flagged, same lockfile nothing (7 checks, 322 s) |
+| Permissions | **pass**: no `--privileged`, no added capability |
+| Trace | **pass**: containment tests in the container, runner 43 passed and 1 helper skipped, sandbox 12 passed |
+| Escape | **pass as written, with a cost** (below): no Docker socket, no host folder |
+
+## What the two settings give up
+
+The inner sandbox is the same as on native Linux. The container around it is weaker than an ordinary
+one: no syscall filter, so more of the kernel is reachable, and Docker's masks on `/proc` are gone. As
+the non-root user, `/proc/kcore` is not readable and `core_pattern` is not writable. A package that
+broke out of the inner sandbox would still be in a container, which native use does not have.
+
+This Docker Desktop already runs containers with the filter off by default, so the test set
+`seccomp=builtin` explicitly to see the difference.
+
+## Not tested
+
+- macOS. Apple Silicon needs an arm64 build, which has never been run, and tracing is not expected to
+  work under x86 emulation.
+- Docker on native Linux with AppArmor, which may need a further setting.
+- A real project: the download step needs network, and the project has to be mounted into the container.
+- A narrower syscall filter (Docker's default plus only what the sandbox needs) instead of none.
+
+## Reading
+
+The route works for x86_64. It is not yet something to offer: try a narrow filter first.
