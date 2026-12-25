@@ -108,3 +108,8 @@
 - Found while testing the Docker image, then by review; each setting had a failing test first.
 - Every run now removes the project's `.npmrc` from its copy. `gofmt`, `go vet`, `go test ./...` pass.
 - Affects v0.1.0; needs a patch release.
+
+## Docker image (2026-12-26)
+
+- `Dockerfile`, a test script and a workflow; README "Run it with Docker". Not published.
+- Tried on Docker Desktop for Windows only; the workflow is the first run on Linux Docker.

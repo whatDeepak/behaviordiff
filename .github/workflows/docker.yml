@@ -1,0 +1,46 @@
+name: docker
+
+# Builds the image and checks it on Linux Docker, with no change to the host.
+on:
+  pull_request:
+    paths: [Dockerfile, .dockerignore, "docker/**", scripts/docker-test.sh, "cmd/**", "internal/**", "fixtures/**", go.mod, .github/workflows/docker.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build -t behaviordiff .
+      # Ubuntu's AppArmor stops the sandbox inside a container unless the container is unconfined.
+      - name: Choose the settings
+        run: |
+          opts="--security-opt seccomp=$PWD/docker/seccomp.json --security-opt systempaths=unconfined"
+          if ! docker run --rm $opts behaviordiff doctor; then
+            echo "::notice::needs apparmor=unconfined as well"
+            opts="$opts --security-opt apparmor=unconfined"
+            docker run --rm $opts behaviordiff doctor
+          fi
+          echo "OPTS=$opts" >>"$GITHUB_ENV"
+      - name: Fixtures
+        run: docker run --rm --network none $OPTS -v "$PWD:/src:ro" --entrypoint sh behaviordiff /src/scripts/docker-test.sh
+      # A mounted git repository, owned by another user than the container's.
+      - name: Against a base ref
+        run: |
+          repo=$RUNNER_TEMP/repo
+          mkdir -p "$repo"
+          cp -r fixtures/fx-exec/tarballs "$repo/"
+          cp -r fixtures/fx-exec/old "$repo/app"
+          git -C "$repo" init -q -b main
+          git -C "$repo" add .
+          git -C "$repo" -c user.name=ci -c user.email=ci@ci.invalid commit -qm old
+          cp fixtures/fx-exec/new/package.json fixtures/fx-exec/new/package-lock.json "$repo/app/"
+          code=0
+          docker run --rm --network none $OPTS -v "$repo:/work/project:ro" behaviordiff check --subdir app --base-ref main || code=$?
+          echo "exit code $code"
+          test "$code" = 1
