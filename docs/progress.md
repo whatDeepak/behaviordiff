@@ -90,3 +90,10 @@
 - Measured on the final code: 6 of 8 trial projects conclusive (from 2), 4 of them on loading alone.
   20 updates: 0 flagged, 5 inconclusive. Attack fixtures unchanged at 5 of 10. Flaky tests move these
   counts from run to run.
+
+## v0.1.0 preview prepared (2026-12-25)
+
+- `--help` and `--version`, Apache-2.0 license, release build and workflow, `install.sh` (tested against
+  a local build, including a tampered download), README rewritten around a demo and measured results.
+- Not yet run: the release workflow (first runs on the tag), `install.sh` against a real release, the
+  README's commands after the repository is public.

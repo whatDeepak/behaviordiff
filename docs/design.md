@@ -47,3 +47,10 @@ project files, the runs are compared and the report says the tests failed.
 Rejected: comparing whenever the exit code matches. A package that no longer loads gives the same exit
 code as one failing test. Limit: a test that fails only sometimes changes the counts, so such a project
 stays inconclusive.
+
+## Releases
+
+A `vX.Y.Z` tag builds one static binary for x86_64 Linux and publishes it with its checksum. arm64 is
+not released: it has never been run, and a trace read wrongly would give a clean result. The install
+script checks the checksum from the same release, which catches a broken download only; signing is
+not done yet.

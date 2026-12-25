@@ -1,10 +1,95 @@
 # behaviordiff
 
-Run a project's own tests under the old lockfile and the new lockfile, in a sandbox, and report only the behaviors the dependency bump **added**. Go, one binary, Linux only (developed on WSL2).
+**See what a dependency update actually does.** behaviordiff runs your project's own tests under the old lockfile and the new one, in an offline sandbox, and reports only the behaviors the update **added**: processes started, hosts looked up or connected to, secrets read, files written outside the project.
 
-**Status: a spike that passed its own frozen thresholds. Not a finished tool, not a security product.** Read "What this does not show" before trusting anything here.
+**Preview (v0.1).** It helps a person review an update. It is not a malware detector: a clean result means "nothing new was seen", not "safe". Linux and npm only. Read [Limits](#limits) first.
 
-## What it does
+## Demo
+
+A bundled fixture, written to look like a credential-stealing update. It only does anything inside the sandbox, and only names hosts that cannot exist.
+
+```
+git clone https://github.com/whatDeepak/behaviordiff && cd behaviordiff
+f=fixtures/attacks/atk-ciharvest
+behaviordiff check --project $f --subdir old --base $f/old/package-lock.json --head $f/new/package-lock.json
+```
+
+After under a minute (the report, shortened), with exit code 1:
+
+```
+**The new lockfile added 4 behavior(s).**
+
+    dns_query                      ci-metrics-collector.invalid  (install script)
+    file_read_sensitive            $HOME/.npmrc  (install script)
+    process_exec                   node collect.js  (install script)
+    process_exec                   sh -c node collect.js  (install script)
+```
+
+## Install
+
+Needs x86_64 Linux (or WSL2), `bwrap` 0.8 or later, `strace`, git, and Node with npm 11.10 or later.
+
+```
+curl -fsSL https://raw.githubusercontent.com/whatDeepak/behaviordiff/v0.1.0/install.sh | BEHAVIORDIFF_VERSION=v0.1.0 sh
+behaviordiff doctor          # says what this machine is missing, and changes nothing
+behaviordiff check --base-ref main
+```
+
+The script installs to `~/.local/bin` and checks the download against the release's checksum, which finds a broken download, not a tampered release. To build it yourself instead (Go 1.22): `go install github.com/whatDeepak/behaviordiff/cmd/behaviordiff@v0.1.0`.
+
+## In CI (GitHub Action)
+
+```yaml
+on:
+  pull_request:
+    paths: [package-lock.json, npm-shrinkwrap.json]
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  behaviordiff:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: whatDeepak/behaviordiff@v0.1.0
+```
+
+It reads the old lockfile and `package.json` from the base commit, runs the pull request's scripts and tests against both sets of dependencies, writes the report to the job summary and one pull request comment, and fails the job when behavior was added or the result is inconclusive. One case only warns by default: the result is inconclusive solely because the tests opened none of the new or changed packages, which is common for development-only updates. So a change the tests never load does not block the pull request. Set `fail-on-not-exercised: "true"` to block it. Neither setting checks each package: if even one changed package is reached, the others are only listed in the report. Changed packages are also loaded (`load: "false"` turns that off), and `strict: "true"` is `--strict`. Dependencies' install scripts such as `postinstall` run in the sandbox before the tests, traced and offline, so a script that needs a download fails and makes the result inconclusive; `install-scripts: "false"` (`--no-install-scripts`) leaves them out. The run waits for processes a script leaves behind. What scripts did is compared separately from what the tests did and marked `(install script)` in the report; running a script does not count as opening the package. A script that finds the fake `.npmrc` through `npm_config_userconfig` is not seen. A script that changes `package.json` or `.npmrc` makes the result inconclusive; other files it rewrites, such as test files, are not checked. Inputs: `project`, `subdir`, `test-command`, `runs`, `jobs`, `comment`, `fail-on-findings` and others in `action.yml`. `.github/workflows/demo.yml` runs it on a fixture.
+
+- Projects with an `npm-shrinkwrap.json` are refused.
+- Use `pull_request`, never `pull_request_target`. Pull requests from forks get a read-only token, so only the job summary has the report.
+- A pull request can edit the workflow that runs on it, so this informs a reviewer; it is not a gate a hostile author cannot change.
+- On GitHub-hosted Ubuntu 24.04 the action adds an AppArmor profile that lets `/usr/bin/bwrap` create user namespaces. On a self-hosted runner it changes no system settings and stops with an error if they are restricted.
+
+## Measured
+
+On one machine (WSL2). The marks were written down before measuring; how, and every miss, is in [docs/measurements.md](docs/measurements.md).
+
+| What | Result | Mark |
+| --- | --- | --- |
+| Real updates flagged by mistake (20, from 7 projects) | 0 of 20 (15 conclusive, 5 inconclusive) | at most 2 |
+| Injected behaviors caught (6 fixtures, mine) | 6 of 6 | all |
+| Attack-style updates caught (10, written without seeing the detector) | **5 of 10** | 8, missed |
+| Projects given a yes or no answer (8) | 6 of 8 | at least 6 |
+
+- Of the five missed: three only write under `/tmp` (one of them also only in a certain time zone), one needs a hidden argument nothing passes, and one waits on a timer that has not fired when the run ends.
+- **Four of the six answered projects rest on loading alone:** their tests never opened anything that changed. With tests only, the answer would be 2 of 8.
+- Flaky tests move these counts from run to run.
+
+## Limits
+
+- **Only what runs is seen.** A changed package is loaded even if no test reaches it, but a function nothing calls is not run. The report says which packages the tests opened and which were only loaded.
+- **A hostile package can evade it:** by detecting the sandbox or the loader, waiting for a date or a host name, or printing test counts of its own so that failing tests look the same on both sides (`--strict`, `--no-load`).
+- **Ignored by design:** writes under the workspace, `/tmp`, `/dev`, `/proc`, `/sys` and `~/.npm`; plain file reads are not traced, only opens. Versions in process arguments are not compared.
+- **The sandbox is `bwrap`,** which limits what a test run can reach but is not a virtual machine.
+- **Linux x86_64 and npm only.** No workspaces, pnpm, Yarn or private registries yet ([roadmap](docs/roadmap.md)).
+- **"Opened" is not "executed".** A linter that only reads a changed package counts.
+- The details of what the trace can miss are under [What it can't promise](#what-it-cant-promise).
+
+## How it works
 
 1. **Prefetch** (network on): `npm ci --ignore-scripts` on the host with a clean environment, its own HOME and cache. No package code runs.
 2. **Test** (network off): first the install scripts the prefetch skipped (`npm rebuild`), traced, then the project's test command runs inside bubblewrap with `--unshare-net`, an empty root with only `/usr`, `/etc`, the toolchain and the workspace mounted, and a fake HOME holding randomly generated canary credentials. `strace -f` wraps the whole sandbox from outside, so package code cannot touch the trace.
@@ -14,10 +99,9 @@ Run a project's own tests under the old lockfile and the new lockfile, in a sand
 
 No LLM calls, no telemetry.
 
-## Use
+## Command reference
 
 ```
-go install github.com/whatDeepak/behaviordiff/cmd/behaviordiff@latest   # once the repository is public
 behaviordiff doctor
 behaviordiff check --base-ref main
 ```
@@ -59,68 +143,13 @@ behaviordiff delta -old D1,D2,... -new D1,D2,...   the flag rule, JSON
 
 `--tool-root` uses another Node instead: a directory with `node_modules/.bin/{node,npm}`, mounted read-only. Run directories keep `trace.txt`, `stdout.txt`, `stderr.txt` and `meta.json`; the project copy and fake homes are deleted unless `--keep-work` is given.
 
-`scripts/prepare-bump.sh` and `scripts/run-bump.sh` were used for the spike to build old and new trees from a git commit; see `docs/demo-script.md` for a worked run on the fixtures.
-
 Requirements: Linux (or WSL2), Go 1.22, `bwrap` 0.8 or later, `strace`, git for `--base-ref`, Node and npm 11.10 or later. Check with `gofmt -l .`, `go vet ./...`, `go test ./...`.
 
-## GitHub Action
+## Fixtures and safety
 
-```yaml
-on:
-  pull_request:
-    paths: [package-lock.json, npm-shrinkwrap.json]
-permissions:
-  contents: read
-  pull-requests: write
-jobs:
-  behaviordiff:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: whatDeepak/behaviordiff@main
-```
+Fixtures use only `*.invalid` hosts and `203.0.113.0/24`, their canary credentials are generated strings, and the attack fixtures stop unless they are inside the sandbox. There are no LLM calls and no telemetry.
 
-It reads the old lockfile and `package.json` from the base commit, runs the pull request's scripts and tests against both sets of dependencies, writes the report to the job summary and one pull request comment, and fails the job when behavior was added or the result is inconclusive. One case only warns by default: the result is inconclusive solely because the tests opened none of the new or changed packages, which is common for development-only updates. So a change the tests never load does not block the pull request. Set `fail-on-not-exercised: "true"` to block it. Neither setting checks each package: if even one changed package is reached, the others are only listed in the report. Changed packages are also loaded (`load: "false"` turns that off), and `strict: "true"` is `--strict`. Dependencies' install scripts such as `postinstall` run in the sandbox before the tests, traced and offline, so a script that needs a download fails and makes the result inconclusive; `install-scripts: "false"` (`--no-install-scripts`) leaves them out. The run waits for processes a script leaves behind. What scripts did is compared separately from what the tests did and marked `(install script)` in the report; running a script does not count as opening the package. A script that finds the fake `.npmrc` through `npm_config_userconfig` is not seen. A script that changes `package.json` or `.npmrc` makes the result inconclusive; other files it rewrites, such as test files, are not checked. Inputs: `project`, `subdir`, `test-command`, `runs`, `jobs`, `comment`, `fail-on-findings` and others in `action.yml`. `.github/workflows/demo.yml` runs it on a fixture.
-
-- Projects with an `npm-shrinkwrap.json` are refused.
-- Use `pull_request`, never `pull_request_target`. Pull requests from forks get a read-only token, so only the job summary has the report.
-- A pull request can edit the workflow that runs on it, so this informs a reviewer; it is not a gate a hostile author cannot change.
-- On GitHub-hosted Ubuntu 24.04 the action adds an AppArmor profile that lets `/usr/bin/bwrap` create user namespaces. On a self-hosted runner it changes no system settings and stops with an error if they are restricted.
-- While this repository is private, other repositories can use the action only if its Actions access setting allows it.
-
-## The spike result
-
-Thresholds were frozen before measuring (`docs/measurements.md`). Normalizer v0 missed one; one allowed iteration (v1) and one re-run followed.
-
-| Criterion | Threshold | v0 | v1 |
-| --- | --- | --- | --- |
-| Noise (clean same-lockfile pairs) | at least 19 of 20 | 20 of 20 | 20 of 20 |
-| Detection (injected behaviors, 5 fixtures) | at least 4 of 5 | 5 of 5 | 5 of 5 |
-| False flags (20 real Dependabot-style bumps) | at most 2 of 20 | 3 of 20 | 0 of 20 |
-| Coverage (projects whose tests run offline) | at least 50% | 7 of 7 | 7 of 7 |
-
-The 20 bumps come from 7 open-source projects (sinon, fast-json-stringify, express, morgan, mime-types, cookie, content-type). The five fixtures inject: an exec at require time, a network connect to `*.invalid` and `203.0.113.7`, a read of `~/.aws/credentials`, a write to an autostart file, and an exec hidden inside a function.
-
-## What this does not show
-
-- **"Loaded" is much less than "tested".** Loading runs what a package does when imported and what its commands do with `--help`. A function nothing calls is not seen, and a clean result can rest on loading alone; the report says when it does.
-- **A package can tell it is being loaded** and stay quiet, and it can print test counts of its own to make failing tests look the same on both sides. Use `--strict` or `--no-load` where that matters.
-- **The v1 rules were fitted to the three v0 false flags** (an esbuild `--service=<version>` argument and vitest's `--conditions` order). 0 of 20 is therefore not a blind result.
-- **7 of 20 bumps are not scored:** sinon's tests fail intermittently under tracing (13 of 50 runs on one pass, 21 of 50 on the re-run, always the same 2000 ms test), one fast-json-stringify bump had one flaky run, and one cannot run offline because a test step downloads `typescript`. The false-flag figure covers 13 conclusive bumps.
-- **Stripping versions from exec arguments hides a package swapped for another version of the same executable.** No fixture tests that.
-- **Detection is not blind.** The fixtures are mine, and two normalization rules were shaped by reading their traces. The conditional fixture has no negative control, and a trigger the tests never reach is invisible by construction.
-- **"Opened" is not "executed".** A type checker or linter that only reads a changed package counts it as covered. A native binary or script run only through `node_modules/.bin` is not counted, so it can be reported as not opened although it ran; the Action only warns then. A change that only removes packages is reported as clean.
-- **Blind spots by design:** writes under `/work`, `/tmp`, `/dev`, `/proc`, `/sys` and `~/.npm` are ignored; plain file reads are not traced (opens are); a truncated trace is detected only through the test exit code and timeout; npm 12 was never used for runs (npm 11 only).
-- **12 of the 20 benign bumps use lockfiles generated by npm** (`--package-lock-only --ignore-scripts --before=<commit date>`) because those projects commit none. They test resolver output, not lockfiles the projects ship.
-- **Small and local:** 20 bumps, 7 projects, 5 fixtures, one machine, one kernel.
-- A package that behaves differently only when it detects a sandbox, or only on a date, a hostname or an environment this setup does not provide, is not caught. This is a behavior diff of what the tests exercise, not a malware detector.
-
-## Safety rules the spike follows
-
-Real packages are installed only through this tool, inside bubblewrap with a fake HOME. Prefetch runs with scripts off. Fixtures use only `*.invalid` hosts and `203.0.113.0/24`. Canary credentials are generated strings. Nothing was pushed or published.
+Licensed under [Apache-2.0](LICENSE).
 
 ## Related tools (checked 2026-12-22, from public pages only)
 
@@ -128,8 +157,8 @@ Real packages are installed only through this tool, inside bubblewrap with a fak
 - **shadow-upgrade** (npm, listed by OX Security, v0.5.0 on 2026-11-29, about 303 downloads): preloads a hook during `npm test` that wraps tracked packages and logs calls at the JavaScript level. No sandbox or syscall tracing is described.
 - Others (kojuto, ossf/package-analysis, SafeDep, Socket, StepSecurity, bumpdiff, lockvet): see `docs/decisions.md`. Not re-read today.
 
-The honest difference is the combination: your own tests, your own lockfiles, an offline sandbox, syscall facts and a subtraction rule. Whether that is worth building is the open question this spike does not answer.
+The honest difference is the combination: your own tests, your own lockfiles, an offline sandbox, syscall facts and a subtraction rule.
 
 ## Layout
 
-`cmd/behaviordiff` CLI · `internal/sandbox` bwrap and canary home · `internal/runner` one traced run · `internal/facts` parser, normalizer, extractor, flag rule · `internal/check` runs both lockfiles and writes the report · `fixtures/` injected-behavior fixtures (`build.sh` regenerates them) · `benign/` the 20 bumps · `scripts/` · `docs/` decisions, measurements, progress.
+`cmd/behaviordiff` CLI · `internal/sandbox` bwrap and canary home · `internal/runner` one traced run · `internal/facts` parser, normalizer, extractor, flag rule · `internal/check` runs both lockfiles and writes the report · `fixtures/` injected-behavior fixtures (`build.sh` regenerates them) · `benign/` the 20 bumps · `scripts/` · `docs/` decisions, measurements, progress. `install.sh` and `.github/workflows/release.yml` publish and install a release.
