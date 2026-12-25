@@ -114,3 +114,8 @@
 - `Dockerfile`, a test script and a workflow; README "Run it with Docker". Not published.
 - Works on Docker Desktop for Windows. Failed on Linux Docker (GitHub's Ubuntu runner), so it is
   documented for Windows only; the workflow only builds it.
+
+## v0.1.1 prepared (2026-12-26)
+
+- Release notes and README pins. Fixtures re-run on the release build; the trial projects and the
+  20 updates were not.
