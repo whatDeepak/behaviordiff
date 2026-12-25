@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// Fact types (HANDOFF section 6).
+// Fact types.
 const (
 	ProcessExec       = "process_exec"
 	NetConnect        = "net_connect"

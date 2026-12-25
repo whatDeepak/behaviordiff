@@ -109,7 +109,7 @@ func domains(old map[Fact]int, newRuns [][]Fact, added map[Fact]bool) []Fact {
 	return out
 }
 
-// Compare applies the flag rule (HANDOFF section 6): a fact is reported only if it is absent from
+// Compare applies the flag rule: a fact is reported only if it is absent from
 // every old run and present in every new run.
 func Compare(oldRuns, newRuns [][]Fact) Result {
 	var r Result

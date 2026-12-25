@@ -34,7 +34,11 @@ func TestArgsIsolation(t *testing.T) {
 		}
 	}
 	joined := strings.Join(a, " ")
-	for _, bad := range []string{"/mnt", "/home/whatdeepak", "--share-net", "--bind / /"} {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"/mnt", home, "--share-net", "--bind / /"} {
 		if strings.Contains(joined, bad) {
 			t.Errorf("args contain %q", bad)
 		}

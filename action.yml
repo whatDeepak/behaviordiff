@@ -40,7 +40,7 @@ inputs:
     description: Fail the step when behavior was added or the result is inconclusive.
     default: "true"
   fail-on-not-exercised:
-    description: Also fail when the only problem is that the tests opened none of the changed packages (otherwise a warning).
+    description: Also fail when the only problem is that neither the tests nor loading reached any changed package (otherwise a warning).
     default: "false"
   github-token:
     default: ${{ github.token }}
@@ -50,7 +50,7 @@ outputs:
     description: 0 nothing added, 1 added, 2 error, 3 inconclusive.
     value: ${{ steps.check.outputs.exit-code }}
   not-exercised:
-    description: '"true" when the result is inconclusive only because the tests never opened a changed package.'
+    description: '"true" when the result is inconclusive only because neither the tests nor loading reached a changed package.'
     value: ${{ steps.check.outputs.not-exercised }}
 
 runs:
@@ -107,7 +107,7 @@ runs:
     - name: Warn that the change was not exercised
       if: steps.check.outputs.not-exercised == 'true'
       shell: /bin/bash --noprofile --norc -eo pipefail {0}
-      run: echo "::warning title=behaviordiff::The tests opened no file of any new or changed package, so this change was not checked."
+      run: echo "::warning title=behaviordiff::Neither the tests nor loading reached any new or changed package, so this change was not checked."
     - name: Result
       if: >-
         inputs.fail-on-findings == 'true' && steps.check.outputs.exit-code != '0' &&
