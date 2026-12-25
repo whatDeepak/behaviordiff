@@ -10,7 +10,7 @@ Goal: one tool that is installed with one command, like Trivy, or used in CI wit
 | npm only (no pnpm, Yarn) | An install adapter for each; the comparison is unchanged | Medium each |
 | No committed lockfile | Resolve both sides from the old and new `package.json` | Not yet sized |
 | No private registries | Give a trusted token to the install step only, never to tests or from the project's own `.npmrc` | Small to medium |
-| Linux only | Docker image for macOS and Windows; needs a spike to see if the sandbox works inside one | Unknown |
+| Linux only | A Docker image covers Windows (v0.2); it does not start on Docker on Ubuntu, and macOS needs an arm64 build and a test | Unknown |
 | JavaScript only | One adapter per ecosystem, after npm has users | Large each |
 | No services (databases) in tests | Run the service inside the sandbox; wait for demand | Large |
 
@@ -19,7 +19,8 @@ Not planned: native macOS or Windows. The sandbox and the recording are Linux-sp
 ## Release order
 
 1. **v0.1:** install script and downloadable Linux binaries, `behaviordiff check --base-ref main`, `behaviordiff doctor`, a license, a public repository, the Action pinned to a release.
-2. **v0.2:** a Docker image for macOS and Windows, starting with a test of whether the sandbox and tracing work safely in a container. If they do not, the tool stays "Linux and CI" and says so. Done so far: the test, and an image built from the repository, tried on Windows.
+2. **v0.2:** a published Docker image for Docker Desktop on Windows. It needs two loosened container
+   settings; macOS has not been tried, and Linux uses the binary (`docs/docker-test.md`).
 3. **v0.3:** workspaces and pnpm.
 4. **Later:** private registries, Yarn, a second language, ordered by what users ask for.
 

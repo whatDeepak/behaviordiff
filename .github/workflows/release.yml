@@ -1,12 +1,13 @@
 name: release
 
-# A tag such as v0.1.0 builds the binary and publishes it with its checksum.
+# A tag such as v0.1.0 builds the Docker image and the binary, and publishes both.
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
 
 permissions:
   contents: write
+  packages: write
 
 jobs:
   release:
@@ -23,6 +24,21 @@ jobs:
       - run: go vet ./...
       - run: go test -count=1 ./scripts
       - run: sh scripts/release.sh "$GITHUB_REF_NAME" dist
+      # The Docker image for Windows goes first, so a release never names an image that is not there.
+      # The sandbox cannot start on this runner (docs/docker-test.md): run scripts/docker-test.sh by
+      # hand before tagging.
+      - name: Build and push the image
+        env:
+          IMAGE: ghcr.io/whatdeepak/behaviordiff
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          docker build --build-arg VERSION="$GITHUB_REF_NAME" \
+            --label org.opencontainers.image.source="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label org.opencontainers.image.licenses=Apache-2.0 \
+            -t "$IMAGE:$GITHUB_REF_NAME" .
+          test "$(docker run --rm "$IMAGE:$GITHUB_REF_NAME" version)" = "$GITHUB_REF_NAME"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$GITHUB_REF_NAME"
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
