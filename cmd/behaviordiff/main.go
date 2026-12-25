@@ -33,7 +33,7 @@ func buildVersion() string {
 }
 
 const usage = `usage:
-  behaviordiff version
+  behaviordiff version | help
   behaviordiff run --project DIR [--subdir D] --out DIR [--tool-root DIR] [--npm-cache DIR] [-- test command]
   behaviordiff facts RUN_DIR            print the normalized facts of one run
   behaviordiff noise RUN_DIR...         compare the first run against each other run
@@ -58,7 +58,10 @@ func run(args []string, out, errw io.Writer) int {
 	switch args[0] {
 	case "doctor":
 		return runDoctor(args[1:], out, errw)
-	case "version":
+	case "help", "-h", "--help":
+		fmt.Fprintln(out, usage)
+		return 0
+	case "version", "--version":
 		fmt.Fprintln(out, buildVersion())
 		return 0
 	case "facts":
@@ -202,7 +205,9 @@ func runCheck(args []string, out, errw io.Writer) int {
 	fs.StringVar(&o.OutDir, "out", "", "directory for traces and report.json (default: a new temp directory)")
 	fs.IntVar(&o.Runs, "runs", 5, "runs per side")
 	fs.IntVar(&o.Jobs, "jobs", 1, "runs in parallel; can make time-sensitive tests fail")
-	if err := fs.Parse(args); err != nil {
+	if err := fs.Parse(args); errors.Is(err, flag.ErrHelp) {
+		return 0
+	} else if err != nil {
 		return check.ExitError
 	}
 	r.TestCmd = fs.Args()
