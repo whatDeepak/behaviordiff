@@ -51,8 +51,25 @@ This Docker Desktop already runs containers with the filter off by default, so t
   work under x86 emulation.
 - Docker on native Linux with AppArmor, which may need a further setting.
 - A real project: the download step needs network, and the project has to be mounted into the container.
-- A narrower syscall filter (Docker's default plus only what the sandbox needs) instead of none.
+
+## A narrow filter instead of none (2026-12-26)
+
+`docker/seccomp.json` is Docker's default profile (moby `v27.4.0`, `profiles/seccomp/default.json`,
+Apache-2.0) with one rule added: `clone`, `unshare`, `mount`, `umount2` and `pivot_root` are allowed
+without `SYS_ADMIN`. Nothing else changed.
+
+```
+docker run --security-opt seccomp=docker/seccomp.json --security-opt systempaths=unconfined ...
+```
+
+With it, the same marks hold: the 6 fixtures flagged and the same lockfile nothing, runner 43 passed
+and 1 helper skipped, sandbox 12 passed. `systempaths=unconfined` is still needed.
+
+What is still given up, compared with an ordinary container: the package can create user namespaces
+and mounts, which Docker blocks by default because kernel bugs have been reached that way, and the
+`/proc` masks are gone. The rest of Docker's filter stays.
 
 ## Reading
 
-The route works for x86_64. It is not yet something to offer: try a narrow filter first.
+Workable for x86_64 with the narrow profile. Before offering it: an image with its build and release,
+a real project run with network and a mounted folder, and a run on native Linux Docker.
