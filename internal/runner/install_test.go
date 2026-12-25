@@ -182,3 +182,20 @@ func TestProjectSettingsCannotSkipScriptsBehindALocalDependency(t *testing.T) {
 		})
 	}
 }
+
+// A folder the tests run npm in has an .npmrc of its own, which is not removed.
+func TestANestedNpmrcCannotSkipTests(t *testing.T) {
+	for _, npmrc := range []string{"script-shell=/bin/true", "ignore-scripts=true", "usage=true"} {
+		t.Run(npmrc, func(t *testing.T) {
+			dir, m := runProject(t, []string{"npm", "test"}, map[string]string{
+				"package.json":     `{"name":"p","version":"1.0.0","scripts":{"test":"cd e2e && npm test"},"dependencies":{"dep":"file:dep"}}`,
+				"e2e/package.json": `{"name":"e2e","version":"1.0.0","scripts":{"pretest":"echo PRE-RAN","test":"echo TEST-RAN"}}`,
+				"e2e/.npmrc":       npmrc + "\n",
+			})
+			out := output(t, dir, "stdout.txt")
+			if m.ExitCode == 0 && (!strings.Contains(out, "\nPRE-RAN") || !strings.Contains(out, "\nTEST-RAN")) {
+				t.Errorf("the tests were skipped without a word:\n%s", out)
+			}
+		})
+	}
+}
