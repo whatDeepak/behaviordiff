@@ -224,8 +224,7 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 	if _, err := NpmVersion(ctx, tools, filepath.Join(out, "prefetch-home")); err != nil {
 		return m, err
 	}
-	restoreNpmrc, err := holdNpmrc(ws, o.Subdir)
-	if err != nil {
+	if err := dropNpmrc(ws, o.Subdir); err != nil {
 		return m, err
 	}
 	// The lockfile and package.json can make npm read and write arbitrary paths, so npm only sees the
@@ -245,9 +244,6 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 	if serr := checkSubdir(ws, o.Subdir); serr != nil {
 		return m, serr
 	}
-	if rerr := restoreNpmrc(); rerr != nil {
-		return m, rerr
-	}
 	if err != nil {
 		_ = os.WriteFile(filepath.Join(out, "prefetch.log"), b, 0o644)
 		return m, fmt.Errorf("prefetch failed (see %s): %w", filepath.Join(out, "prefetch.log"), err)
@@ -264,18 +260,21 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 	env := map[string]string{
 		"HOME": sandbox.HomeDir, "PATH": tools.Bin + ":" + basePath, "CI": "1", "LANG": "C.UTF-8",
 		"npm_config_update_notifier": "false", "npm_config_audit": "false", "npm_config_fund": "false",
+		// These outrank the .npmrc of any folder the tests run npm in, where one could otherwise
+		// stop scripts from running while npm reports success.
+		"npm_config_script_shell": "/bin/sh", "npm_config_ignore_scripts": "false", "npm_config_usage": "false",
 	}
 	for k, v := range can.Env {
 		env[k] = v
 	}
 	cfg := sandbox.Config{Workspace: ws, Home: home, ToolDirs: tools.Mounts, Subdir: o.Subdir, Env: env, Untrusted: true}
 	if !o.SkipInstallScripts {
-		// What the prefetch left out, run here instead: offline and traced. The flags outrank any
-		// .npmrc, so the project cannot switch its dependencies' scripts off or swap the shell.
+		// What the prefetch left out, run here instead: offline and traced. The project's .npmrc is
+		// gone and the flags outrank package.json, so scripts stay on and use this shell.
 		// The shell waits for what the scripts leave running: the sandbox ends with its command.
 		// npm is kept off the fake ~/.npmrc, so that a package reading it stands out. Scripts inherit
 		// that setting, so one that finds the file through npm_config_userconfig is not seen.
-		cfg.Command = []string{"/bin/bash", "--norc", "-c", waitAll, "bash", npm, "rebuild", "--userconfig=/dev/null", "--offline", "--foreground-scripts", "--ignore-scripts=false",
+		cfg.Command = []string{"/bin/bash", "--norc", "-c", waitAll, "bash", npm, "rebuild", "--userconfig=/dev/null", "--global=false", "--location=project", "--offline", "--foreground-scripts", "--ignore-scripts=false",
 			"--script-shell=" + sandbox.ScriptShell, "--dangerously-allow-all-scripts", "--no-audit", "--no-fund"}
 		setup := testSetup(ws, o.Subdir)
 		// Mounted read-only, so no script can change what runs the ones after it.

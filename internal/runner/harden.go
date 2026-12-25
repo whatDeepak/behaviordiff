@@ -14,8 +14,6 @@ import (
 	"strings"
 )
 
-const heldSuffix = ".behaviordiff-held"
-
 // resolverFiles returns the file /etc/resolv.conf points to when it lies outside /etc and /usr (WSL,
 // systemd-resolved), so that names resolve inside the prefetch sandbox.
 func resolverFiles() []string {
@@ -77,30 +75,15 @@ func checkNoSymlinks(ws, subdir string) error {
 	return nil
 }
 
-// holdNpmrc moves the project's .npmrc files aside, so that they cannot steer the prefetch. The
-// returned function puts them back for the sandboxed test run.
-func holdNpmrc(ws, subdir string) (restore func() error, err error) {
-	var held []string
-	restore = func() error {
-		for _, p := range held {
-			if err := os.Rename(p+heldSuffix, p); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
+// dropNpmrc removes the project's .npmrc files from the run's copy of it. One can steer the
+// prefetch, and can stop install scripts or tests from running while npm still reports success.
+func dropNpmrc(ws, subdir string) error {
 	for _, d := range dirs(ws, subdir) {
-		p := filepath.Join(d, ".npmrc")
-		err := os.Rename(p, p+heldSuffix)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
+		if err := os.Remove(filepath.Join(d, ".npmrc")); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
 		}
-		if err != nil {
-			return restore, err
-		}
-		held = append(held, p)
 	}
-	return restore, nil
+	return nil
 }
 
 // supportsAllowGit reports whether this npm version knows --allow-git (11.10 or later). An older one
