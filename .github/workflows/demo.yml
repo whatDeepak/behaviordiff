@@ -3,7 +3,7 @@ name: demo
 # Runs the action on a fixture whose "bump" adds one behavior, and checks that it is reported.
 on:
   pull_request:
-    paths: [action.yml, "action/**", "cmd/**", "internal/**", "fixtures/**", "benign/**", go.mod, .github/workflows/demo.yml]
+    paths: [action.yml, install.sh, "scripts/**", .github/workflows/release.yml, "action/**", "cmd/**", "internal/**", "fixtures/**", "benign/**", go.mod, .github/workflows/demo.yml]
 
 permissions:
   contents: read
