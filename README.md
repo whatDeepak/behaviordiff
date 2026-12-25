@@ -57,7 +57,7 @@ jobs:
       - uses: whatDeepak/behaviordiff@v0.1.0
 ```
 
-It reads the old lockfile and `package.json` from the base commit, runs the pull request's scripts and tests against both sets of dependencies, writes the report to the job summary and one pull request comment, and fails the job when behavior was added or the result is inconclusive. One case only warns by default: the result is inconclusive solely because the tests opened none of the new or changed packages, which is common for development-only updates. So a change the tests never load does not block the pull request. Set `fail-on-not-exercised: "true"` to block it. Neither setting checks each package: if even one changed package is reached, the others are only listed in the report. Changed packages are also loaded (`load: "false"` turns that off), and `strict: "true"` is `--strict`. Dependencies' install scripts such as `postinstall` run in the sandbox before the tests, traced and offline, so a script that needs a download fails and makes the result inconclusive; `install-scripts: "false"` (`--no-install-scripts`) leaves them out. The run waits for processes a script leaves behind. What scripts did is compared separately from what the tests did and marked `(install script)` in the report; running a script does not count as opening the package. A script that finds the fake `.npmrc` through `npm_config_userconfig` is not seen. A script that changes `package.json` or `.npmrc` makes the result inconclusive; other files it rewrites, such as test files, are not checked. Inputs: `project`, `subdir`, `test-command`, `runs`, `jobs`, `comment`, `fail-on-findings` and others in `action.yml`. `.github/workflows/demo.yml` runs it on a fixture.
+It reads the old lockfile and `package.json` from the base commit, runs the pull request's scripts and tests against both sets of dependencies, writes the report to the job summary and one pull request comment, and fails the job when behavior was added or the result is inconclusive. One case only warns by default: the result is inconclusive solely because neither the tests nor loading reached any new or changed package, which happens with development-only updates. So such a change does not block the pull request. Set `fail-on-not-exercised: "true"` to block it. A package that was only loaded counts as reached, so this setting does not require the tests to use it. Neither setting checks each package: if even one changed package is reached, the others are only listed in the report. Changed packages are also loaded (`load: "false"` turns that off), and `strict: "true"` is `--strict`. Dependencies' install scripts such as `postinstall` run in the sandbox before the tests, traced and offline, so a script that needs a download fails. That makes the result inconclusive, except when neither the script's package nor any code it opened changed and it failed the same way on both sides: then it is only a warning, and what the script does after failing is not seen. `install-scripts: "false"` (`--no-install-scripts`) leaves them out. The run waits for processes a script leaves behind. What scripts did is compared separately from what the tests did and marked `(install script)` in the report; running a script does not count as opening the package. A script that finds the fake `.npmrc` through `npm_config_userconfig` is not seen. A script that changes `package.json` or `.npmrc` makes the result inconclusive; other files it rewrites, such as test files, are not checked. Inputs: `project`, `subdir`, `test-command`, `runs`, `jobs`, `comment`, `fail-on-findings` and others in `action.yml`. `.github/workflows/demo.yml` runs it on a fixture.
 
 - Projects with an `npm-shrinkwrap.json` are refused.
 - Use `pull_request`, never `pull_request_target`. Pull requests from forks get a read-only token, so only the job summary has the report.
@@ -70,11 +70,13 @@ On one machine (WSL2). The marks were written down before measuring; how, and ev
 
 | What | Result | Mark |
 | --- | --- | --- |
-| Real updates flagged by mistake (20, from 7 projects) | 0 of 20 (15 conclusive, 5 inconclusive) | at most 2 |
+| Real updates flagged by mistake (20, from 7 projects) | 0 of 20 (15 conclusive, 5 inconclusive); not blind, see below | at most 2 |
 | Injected behaviors caught (6 fixtures, mine) | 6 of 6 | all |
 | Attack-style updates caught (10, written without seeing the detector) | **5 of 10** | 8, missed |
-| Projects given a yes or no answer (8) | 6 of 8 | at least 6 |
+| Projects given a yes or no answer (8, 2 runs per side) | 6 of 8 | at least 6 |
 
+- The update figure is not a blind result: the first run flagged 3 of 20, and two normalization rules were written after reading those three.
+- The project figure used 2 runs per side; the default is 5, and 2 is too few to judge a project's update by.
 - Of the five missed: three only write under `/tmp` (one of them also only in a certain time zone), one needs a hidden argument nothing passes, and one waits on a timer that has not fired when the run ends.
 - **Four of the six answered projects rest on loading alone:** their tests never opened anything that changed. With tests only, the answer would be 2 of 8.
 - Flaky tests move these counts from run to run.
@@ -91,7 +93,7 @@ On one machine (WSL2). The marks were written down before measuring; how, and ev
 
 ## How it works
 
-1. **Prefetch** (network on): `npm ci --ignore-scripts` on the host with a clean environment, its own HOME and cache. No package code runs.
+1. **Prefetch** (network on): `npm ci --ignore-scripts` inside bubblewrap, with a clean environment and its own HOME and cache. No package code runs.
 2. **Test** (network off): first the install scripts the prefetch skipped (`npm rebuild`), traced, then the project's test command runs inside bubblewrap with `--unshare-net`, an empty root with only `/usr`, `/etc`, the toolchain and the workspace mounted, and a fake HOME holding randomly generated canary credentials. `strace -f` wraps the whole sandbox from outside, so package code cannot touch the trace.
 3. **Load** (network off): every new or changed package is then loaded through `require` and `import`, and its commands run with `--help`, in a second traced sandbox run. This reaches packages the tests never open. What loading did is compared separately and marked `(on load)`.
 4. **Normalize** the traces into facts: `process_exec`, `net_connect`, `dns_query`, `file_read_sensitive`, `file_write_outside_workspace`, `persistence_write`. Temp names, timestamps, canary tokens, long hex or numbers, semver strings and the order of `--conditions` are normalized away.
