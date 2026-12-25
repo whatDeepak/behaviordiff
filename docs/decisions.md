@@ -166,3 +166,9 @@ If nothing was added and a changed package was loaded, though no test opened it,
 trial projects with an answer instead of 6. The cost: what such a package does when its functions are
 used is not seen.
 
+
+## 2026-12-26 The project's `.npmrc` is removed for the whole run
+
+- Replaces the 2026-12-23 choice to move it aside for `npm ci` only: a setting in it could stop install scripts or tests while npm reported success.
+- The run's copy loses it from the root down to `--subdir`. Removing every setting one at a time was rejected: a setting nobody thought of would get through.
+- An `.npmrc` in another folder is kept (tests may read it); `script-shell`, `ignore-scripts` and `usage` are pinned through the environment for an `npm` run there.
