@@ -52,25 +52,24 @@ func TestCheckNoSymlinks(t *testing.T) {
 	}
 }
 
-func TestHoldNpmrcHidesAndRestores(t *testing.T) {
-	ws := t.TempDir()
+func TestDropNpmrcRemovesEveryLevelAndOnlyTheLink(t *testing.T) {
+	ws, outside := t.TempDir(), filepath.Join(t.TempDir(), "npmrc")
 	root, sub := filepath.Join(ws, ".npmrc"), filepath.Join(ws, "a", "b", ".npmrc")
-	put(t, root, "git=./evil")
+	put(t, outside, "keep")
 	put(t, sub, "registry=http://x.invalid")
-	restore, err := holdNpmrc(ws, "a/b")
-	if err != nil {
+	if err := os.Symlink(outside, root); err != nil {
+		t.Fatal(err)
+	}
+	if err := dropNpmrc(ws, "a/b"); err != nil {
 		t.Fatal(err)
 	}
 	for _, p := range []string{root, sub} {
 		if _, err := os.Lstat(p); err == nil {
-			t.Errorf("%s still visible", p)
+			t.Errorf("%s still there", p)
 		}
 	}
-	if err := restore(); err != nil {
-		t.Fatal(err)
-	}
-	if b, _ := os.ReadFile(sub); string(b) != "registry=http://x.invalid" {
-		t.Errorf("not restored: %q", b)
+	if b, _ := os.ReadFile(outside); string(b) != "keep" {
+		t.Errorf("the link's target changed: %q", b)
 	}
 }
 

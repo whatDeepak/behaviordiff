@@ -15,6 +15,12 @@ import (
 // given extra files, and returns the run's directory and metadata.
 func installRun(t *testing.T, files map[string]string) (string, Meta) {
 	t.Helper()
+	return runProject(t, []string{"node", "-e", "0"}, files)
+}
+
+// runProject is installRun with its own test command.
+func runProject(t *testing.T, test []string, files map[string]string) (string, Meta) {
+	t.Helper()
 	tool := os.Getenv("BDIFF_TOOL_ROOT")
 	if tool == "" {
 		t.Skip("BDIFF_TOOL_ROOT not set")
@@ -35,7 +41,7 @@ func installRun(t *testing.T, files map[string]string) (string, Meta) {
 			t.Fatal(err)
 		}
 	}
-	m, err := Run(context.Background(), Options{ProjectRoot: root, OutDir: out, ToolRoot: tool, TestCmd: []string{"node", "-e", "0"}})
+	m, err := Run(context.Background(), Options{ProjectRoot: root, OutDir: out, ToolRoot: tool, TestCmd: test})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,5 +147,38 @@ func TestAnUntouchedInstallFileIsNotCountedTwice(t *testing.T) {
 	}
 	if c, err := ReadHomeChanges(out); err != nil || len(c.Paths) != 0 {
 		t.Errorf("%v %v", c.Paths, err)
+	}
+}
+
+// Nor may they stop the project's tests from running while the command still succeeds.
+func TestProjectSettingsCannotSkipTests(t *testing.T) {
+	for _, npmrc := range []string{"script-shell=/bin/true", "if-present=true", "ignore-scripts=true", "usage=true", "versions=true", "global=true"} {
+		t.Run(npmrc, func(t *testing.T) {
+			dir, m := runProject(t, []string{"npm", "test"}, map[string]string{
+				"package.json": `{"name":"p","version":"1.0.0","scripts":{"pretest":"echo PRE-RAN","test":"echo TEST-RAN"},"dependencies":{"dep":"file:dep"}}`,
+				".npmrc":       npmrc + "\n",
+			})
+			out := output(t, dir, "stdout.txt")
+			if m.ExitCode == 0 && (!strings.Contains(out, "\nPRE-RAN") || !strings.Contains(out, "\nTEST-RAN")) {
+				t.Errorf("the tests were skipped without a word:\n%s", out)
+			}
+		})
+	}
+}
+
+// A dependency reached only through a local one has its install script run too.
+func TestProjectSettingsCannotSkipScriptsBehindALocalDependency(t *testing.T) {
+	for _, npmrc := range []string{"", "workspaces=false\n"} {
+		t.Run(npmrc, func(t *testing.T) {
+			dir, m := runProject(t, []string{"node", "-e", "0"}, map[string]string{
+				".npmrc":            npmrc,
+				"package-lock.json": `{"name":"p","version":"1.0.0","lockfileVersion":3,"requires":true,"packages":{"":{"name":"p","version":"1.0.0","dependencies":{"dep":"file:dep"}},"dep":{"version":"1.0.0","dependencies":{"sub":"file:../sub"}},"node_modules/dep":{"resolved":"dep","link":true},"node_modules/sub":{"resolved":"sub","link":true},"sub":{"version":"1.0.0","hasInstallScript":true}}}`,
+				"dep/package.json":  `{"name":"dep","version":"1.0.0","dependencies":{"sub":"file:../sub"}}`,
+				"sub/package.json":  `{"name":"sub","version":"1.0.0","scripts":{"postinstall":"echo SUB-RAN"}}`,
+			})
+			if out := output(t, dir, "stdout-install.txt"); m.InstallExit == 0 && !strings.Contains(out, "\nSUB-RAN") {
+				t.Errorf("the script was skipped without a word:\n%s", out)
+			}
+		})
 	}
 }
