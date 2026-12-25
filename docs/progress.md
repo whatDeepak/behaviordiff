@@ -102,3 +102,9 @@
 
 - `docs/releases/v0.1.0.md` holds status and results; the release workflow publishes it as the release text.
 - Next: v0.2, the Docker test.
+
+## Project .npmrc could give a false clean result (2026-12-26)
+
+- Found while testing the Docker image, then by review; each setting had a failing test first.
+- Every run now removes the project's `.npmrc` from its copy. `gofmt`, `go vet`, `go test ./...` pass.
+- Affects v0.1.0; needs a patch release.
