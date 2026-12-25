@@ -85,5 +85,8 @@
   before and after are compared with a warning. `--no-load` and `--strict` turn these off.
 - A review found seven ways this could give a clean result it should not; six have failing tests and
   fixes. The seventh, a package that detects the loader, is documented as a limit.
-- Measured: 7 of 8 trial projects conclusive (from 2), 4 of them on loading alone. The 20 updates are
-  unchanged (0 flagged, 8 inconclusive). Attack fixtures unchanged at 5 of 10.
+- Two more reviews found the loader could run a different file from the one users get; Node now
+  resolves it. Seven loader gaps fixed in all, each with a failing test first.
+- Measured on the final code: 6 of 8 trial projects conclusive (from 2), 4 of them on loading alone.
+  20 updates: 0 flagged, 5 inconclusive. Attack fixtures unchanged at 5 of 10. Flaky tests move these
+  counts from run to run.

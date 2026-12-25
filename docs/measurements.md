@@ -442,3 +442,24 @@ count** (koa, axios, yargs). Before this work: 2.
 
 winston, read by hand: the old side fails two tests in both runs, the new side one (`tailFile` passes
 after the update, which changes one package). The counts differ, so it stays inconclusive.
+
+## The same measurements after the loader fixes (2026-12-25, code of `9a58782`)
+
+A review of the loader found seven ways a changed file could go unrun with a clean result. Fixed, then
+everything above was run again the same way.
+
+- Fixtures: all 6 flagged, same lockfile nothing. Attack fixtures: the same 5 of 10.
+- 20 benign bumps: 0 flagged, **15 conclusive, 5 inconclusive** (b02, b05: the flaky sinon test;
+  b16 to b18: `top-sites`).
+- 8 trial projects: **6 conclusive** (commander, mocha, yargs, hexo, koa, stylelint). axios and winston
+  are inconclusive: their failure counts differ between runs, on the old side too for axios.
+
+**Do not read the differences from the run above as an effect of the fixes.** They come from flaky
+tests. b01, b03 and b04 had no failing test this time. winston's old side failed one test and its new
+side two, the reverse of the run above, so the earlier reading that the update made `tailFile` pass
+was wrong.
+
+**Against the mark: 6 of 8, exactly the mark, and only with loading counted.** With tests alone it is
+2 (koa, yargs), the same as before this work. Four of the six (commander, mocha, hexo, stylelint) rest
+on loading only.
+
