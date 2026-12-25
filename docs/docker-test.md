@@ -96,12 +96,12 @@ a way to get the report out of the container, and a run on native Linux Docker.
 
 `Dockerfile` in the repository (ubuntu 24.04, Node 24, npm 11; 325 MB), not published. On Docker
 Desktop for Windows: `scripts/docker-test.sh` passes (the six fixtures, the same lockfile, and a
-project `.npmrc` that tries to skip install scripts); the runner tests with a tool root: 47 passed and
-1 helper skipped, sandbox 12 passed (run before the last `.npmrc` change). koa with the README's kind
+project `.npmrc` that tries to skip install scripts); the runner and sandbox tests, with a tool root:
+73 passed and 1 helper skipped. koa with the README's kind
 of command (`check --base-ref`, a CRLF Windows checkout, 5 runs): nothing added, 727 s, partly sharing
 the machine.
 
-Building it found three faults, now fixed with tests: a project `.npmrc` could give a false clean
+Building and reviewing it found faults, now fixed with tests: a project `.npmrc` could give a false clean
 result (also in v0.1.0), and an unchanged lockfile on a CRLF checkout started a full run.
 
 Native Linux Docker is checked by `.github/workflows/docker.yml`; not run yet.
