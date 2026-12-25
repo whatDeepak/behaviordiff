@@ -97,3 +97,8 @@
   a local build, including a tampered download), README rewritten around a demo and measured results.
 - Not yet run: the release workflow (first runs on the tag), `install.sh` against a real release, the
   README's commands after the repository is public.
+
+## v0.1.0 release notes (2026-12-25)
+
+- `docs/releases/v0.1.0.md` holds status and results; the release workflow publishes it as the release text.
+- Next: v0.2, the Docker test.

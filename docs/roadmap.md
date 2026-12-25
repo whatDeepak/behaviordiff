@@ -19,10 +19,11 @@ Not planned: native macOS or Windows. The sandbox and the recording are Linux-sp
 ## Release order
 
 1. **v0.1:** install script and downloadable Linux binaries, `behaviordiff check --base-ref main`, `behaviordiff doctor`, a license, a public repository, the Action pinned to a release.
-2. **v0.2:** workspaces and pnpm.
-3. **Later:** private registries, Yarn, Docker image, other languages, ordered by what users ask for.
+2. **v0.2:** a Docker image for macOS and Windows, starting with a test of whether the sandbox and tracing work safely in a container. If they do not, the tool stays "Linux and CI" and says so.
+3. **v0.3:** workspaces and pnpm.
+4. **Later:** private registries, Yarn, a second language, ordered by what users ask for.
 
-The order of step 2 is a guess until the tool has been tried on real projects.
+Each release has notes with its measured results in `docs/releases/`.
 
 ## Versioning
 

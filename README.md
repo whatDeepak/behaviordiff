@@ -66,6 +66,8 @@ It reads the old lockfile and `package.json` from the base commit, runs the pull
 
 ## Measured
 
+Current status, results and what comes next are in the release notes: [v0.1.0](docs/releases/v0.1.0.md).
+
 On one machine (WSL2). The marks were written down before measuring; how, and every miss, is in [docs/measurements.md](docs/measurements.md).
 
 | What | Result | Mark |
