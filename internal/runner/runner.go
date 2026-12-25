@@ -260,6 +260,9 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 	env := map[string]string{
 		"HOME": sandbox.HomeDir, "PATH": tools.Bin + ":" + basePath, "CI": "1", "LANG": "C.UTF-8",
 		"npm_config_update_notifier": "false", "npm_config_audit": "false", "npm_config_fund": "false",
+		// These outrank the .npmrc of any folder the tests run npm in, where one could otherwise
+		// stop scripts from running while npm reports success.
+		"npm_config_script_shell": "/bin/sh", "npm_config_ignore_scripts": "false", "npm_config_usage": "false",
 	}
 	for k, v := range can.Env {
 		env[k] = v
