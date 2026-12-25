@@ -119,3 +119,9 @@
 
 - Release notes and README pins. Fixtures re-run on the release build; the trial projects and the
   20 updates were not.
+
+## v0.2.0 prepared (2026-12-26)
+
+- The release workflow also pushes the Docker image to ghcr.io; not yet run.
+- The Action was tried from a second repository at v0.1.1: a harmless update passed, the planted one
+  failed with a comment.
