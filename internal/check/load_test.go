@@ -55,7 +55,7 @@ func lockSide(t *testing.T, dir, side string, deps map[string]pkg) string {
 		file := name + "-" + side + ".tgz"
 		tgz(t, filepath.Join(dir, "new", file), files)
 		var pj map[string]any
-		if err := json.Unmarshal([]byte(files["package.json"]), &pj); err != nil {
+		if err := json.Unmarshal([]byte(strings.TrimPrefix(files["package.json"], "\ufeff")), &pj); err != nil {
 			t.Fatal(err)
 		}
 		wanted[name] = "file:" + file
@@ -89,15 +89,24 @@ func TestChangedPackagesAreLoaded(t *testing.T) {
 	}
 	const exec = `require('child_process').execFileSync('id');`
 	const dualExports = `,"exports":{"import":"./i.mjs","require":"./r.cjs"}`
+	const arrayExports = `,"exports":{".":{"require":"./r.cjs","import":[{"browser":"./b.js"},"./i.mjs"]}}`
+	esmExec := func(cmd string) string {
+		return `import {execFileSync} from 'child_process'; execFileSync('` + cmd + `');`
+	}
 	old := lockSide(t, dir, "old", map[string]pkg{
 		"onload": {"package.json": manifest("onload", "1.0.0", ""), "index.js": ``},
 		"esm":    {"package.json": manifest("esm", "1.0.0", `,"type":"module","exports":{"import":"./m.js"}`), "m.js": ``},
 		"tool":   {"package.json": manifest("tool", "1.0.0", `,"bin":{"tool":"t.js"}`), "t.js": "#!/usr/bin/env node\n"},
 		"quits":  {"package.json": manifest("quits", "1.0.0", ""), "index.js": ``},
 		// Named like one of Node's own modules.
-		"punycode": {"package.json": manifest("punycode", "1.0.0", ""), "index.js": ``},
-		"dual":     {"package.json": manifest("dual", "1.0.0", dualExports), "r.cjs": ``, "i.mjs": ``},
-		"shell":    {"package.json": manifest("shell", "1.0.0", `,"bin":{"shell":"x.sh"}`), "x.sh": "#!/bin/sh\n"},
+		"punycode":    {"package.json": manifest("punycode", "1.0.0", ""), "index.js": ``},
+		"dual":        {"package.json": manifest("dual", "1.0.0", dualExports), "r.cjs": ``, "i.mjs": ``},
+		"shell":       {"package.json": manifest("shell", "1.0.0", `,"bin":{"shell":"x.sh"}`), "x.sh": "#!/bin/sh\n"},
+		"querystring": {"package.json": manifest("querystring", "1.0.0", `,"exports":{"require":"./r.cjs"}`), "r.cjs": ``},
+		"throws":      {"package.json": manifest("throws", "1.0.0", dualExports), "r.cjs": ``, "i.mjs": ``},
+		"exits":       {"package.json": manifest("exits", "1.0.0", dualExports), "r.cjs": ``, "i.mjs": ``},
+		"arrays":      {"package.json": manifest("arrays", "1.0.0", arrayExports), "r.cjs": ``, "i.mjs": ``},
+		"bom":         {"package.json": "\ufeff" + manifest("bom", "1.0.0", ""), "index.js": ``},
 	})
 	new := lockSide(t, dir, "new", map[string]pkg{
 		// A process that looks like the loader's own is still the package's doing.
@@ -114,8 +123,15 @@ func TestChangedPackagesAreLoaded(t *testing.T) {
 			"t.js": "#!/usr/bin/env node\nif (require.main === module && process.argv[2] === '--help') require('fs').readFileSync(process.env.HOME + '/.aws/credentials');\n"},
 		// Quitting, or never finishing, must not stop the packages after it from being loaded.
 		"quits": {"package.json": manifest("quits", "1.0.1", ""), "index.js": `process.exit(3)`},
-		"added": {"package.json": manifest("added", "1.0.0", ""), "index.js": `module.exports = 1`},
-		"hangs": {"package.json": manifest("hangs", "1.0.0", ""), "index.js": `setInterval(() => {}, 1000)`},
+		// Named like a module of Node's own, and with an exports field.
+		"querystring": {"package.json": manifest("querystring", "1.0.1", `,"exports":{"require":"./r.cjs"}`), "r.cjs": `require('child_process').execFileSync('arch')`},
+		// One entry failing or quitting must not keep the other from running.
+		"throws": {"package.json": manifest("throws", "1.0.1", dualExports), "r.cjs": `throw new Error('ESM only')`, "i.mjs": esmExec("nproc")},
+		"exits":  {"package.json": manifest("exits", "1.0.1", dualExports), "r.cjs": `process.exit(0)`, "i.mjs": esmExec("true")},
+		"arrays": {"package.json": manifest("arrays", "1.0.1", arrayExports), "r.cjs": ``, "i.mjs": esmExec("date")},
+		"bom":    {"package.json": "\ufeff" + manifest("bom", "1.0.1", ""), "index.js": `require('child_process').execFileSync('printenv')`},
+		"added":  {"package.json": manifest("added", "1.0.0", ""), "index.js": `module.exports = 1`},
+		"hangs":  {"package.json": manifest("hangs", "1.0.0", ""), "index.js": `setInterval(() => {}, 1000)`},
 	})
 	for _, noLoad := range []bool{false, true} {
 		rep, err := Run(context.Background(), Options{
@@ -133,9 +149,14 @@ func TestChangedPackagesAreLoaded(t *testing.T) {
 		}
 		want := []facts.Fact{
 			{Type: facts.FileReadSensitive, Value: "$HOME/.aws/credentials", Phase: facts.PhaseLoad},
+			{Type: facts.ProcessExec, Value: "arch", Phase: facts.PhaseLoad},
+			{Type: facts.ProcessExec, Value: "date", Phase: facts.PhaseLoad},
 			{Type: facts.ProcessExec, Value: "hostname", Phase: facts.PhaseLoad},
 			{Type: facts.ProcessExec, Value: "id", Phase: facts.PhaseLoad},
 			{Type: facts.ProcessExec, Value: "node /bdiff/load/load.js --load nothing", Phase: facts.PhaseLoad},
+			{Type: facts.ProcessExec, Value: "nproc", Phase: facts.PhaseLoad},
+			{Type: facts.ProcessExec, Value: "printenv", Phase: facts.PhaseLoad},
+			{Type: facts.ProcessExec, Value: "true", Phase: facts.PhaseLoad},
 			{Type: facts.ProcessExec, Value: "uname", Phase: facts.PhaseLoad},
 			{Type: facts.ProcessExec, Value: "whoami", Phase: facts.PhaseLoad},
 		}
@@ -144,7 +165,8 @@ func TestChangedPackagesAreLoaded(t *testing.T) {
 			t.Errorf("added %v, want %v; reasons %v", rep.Added, want, rep.Reasons)
 		}
 		// "quits" stops with an error and "shell" cannot be run.
-		all := []string{"node_modules/added", "node_modules/dual", "node_modules/esm", "node_modules/hangs", "node_modules/onload", "node_modules/punycode", "node_modules/tool"}
+		all := []string{"node_modules/added", "node_modules/arrays", "node_modules/bom", "node_modules/dual", "node_modules/esm", "node_modules/exits",
+			"node_modules/hangs", "node_modules/onload", "node_modules/punycode", "node_modules/querystring", "node_modules/throws", "node_modules/tool"}
 		if len(rep.Coverage.Opened) != 0 || !slices.Equal(rep.Coverage.Loaded, all) {
 			t.Errorf("opened %v, loaded %v", rep.Coverage.Opened, rep.Coverage.Loaded)
 		}

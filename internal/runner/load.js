@@ -12,7 +12,8 @@ const LIMIT_MS = 20000; // for one package or command
 
 const read = (dir) => {
   try {
-    return JSON.parse(fs.readFileSync(path.join(dir, 'package.json')));
+    // npm and Node accept a byte order mark; JSON.parse does not.
+    return JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8').replace(/^\uFEFF/, ''));
   } catch {
     return null;
   }
@@ -54,7 +55,10 @@ async function all() {
   for (const key of JSON.parse(fs.readFileSync(path.join(__dirname, 'list.json')))) {
     const pkg = read(key);
     if (!pkg) continue; // not installed on this side
-    await child(['--load', key], key);
+    // Each entry gets its own process, so that one that throws or quits does not hide the other.
+    const [required, imported] = entries(key, pkg);
+    if (required) await child(['--require', required, key], key);
+    if (imported && imported !== required) await child(['--import', imported, key], key);
     const bins = typeof pkg.bin === 'string' ? [pkg.bin] : Object.values(pkg.bin || {});
     for (const bin of bins) {
       const file = path.resolve(key, String(bin));
@@ -65,9 +69,15 @@ async function all() {
 
 // entry is what Node would open for the package's name under the given conditions.
 const entry = (e, conditions) => {
-  if (typeof e === 'string') return e;
-  if (Array.isArray(e)) return entry(e[0], conditions);
+  if (typeof e === 'string') return e.startsWith('./') ? e : undefined;
   if (!e) return undefined;
+  if (Array.isArray(e)) {
+    for (const item of e) {
+      const found = entry(item, conditions);
+      if (found) return found;
+    }
+    return undefined;
+  }
   if (e['.'] !== undefined) return entry(e['.'], conditions);
   for (const [condition, value] of Object.entries(e)) {
     if (conditions.includes(condition)) {
@@ -78,38 +88,38 @@ const entry = (e, conditions) => {
   return undefined;
 };
 
-// load runs what `require` and what `import` of the package give, and fails if neither has anything.
-async function load(key) {
-  const at = key.lastIndexOf('node_modules/') + 'node_modules/'.length;
-  let name = key.slice(at);
-  const require_ = Module.createRequire(path.resolve(key.slice(0, at), 'load.js'));
-  const pkg = read(key) || {};
-  const imported = entry(pkg.exports, ['node', 'import', 'default']);
-  let required;
-  try {
-    required = require_.resolve(name);
-    if (!path.isAbsolute(required)) {
-      name += '/'; // named like one of Node's own modules, which would be given instead
-      required = require_.resolve(name);
+// entries are the files `require` and `import` of the package give. They are named by path, since a
+// package named like one of Node's own modules cannot be asked for by name.
+function entries(key, pkg) {
+  const dir = path.resolve(key);
+  if (pkg.exports === undefined || pkg.exports === null) return [dir, undefined];
+  return [
+    ['node', 'require', 'module-sync', 'default'],
+    ['node', 'import', 'module-sync', 'default'],
+  ].map((conditions) => {
+    const found = entry(pkg.exports, conditions);
+    return found && path.resolve(dir, found);
+  });
+}
+
+// load runs a file as `require` does, or as `import` does where `require` cannot take it.
+async function load(file, imported) {
+  if (!imported) {
+    try {
+      require(file);
+      return;
+    } catch (e) {
+      if (!/^ERR_REQUIRE_/.test(e.code)) throw e; // ESM with a top-level await
+      file = require.resolve(file);
     }
-    require_(name);
-  } catch (e) {
-    // Only for `import`, or with a top-level await, which `require` cannot take.
-    if (!/^ERR_(PACKAGE_PATH_NOT_EXPORTED|REQUIRE_)/.test(e.code)) throw e;
-    const file = imported ? path.resolve(key, imported) : required;
-    if (!file) throw e;
-    await import(pathToFileURL(file).href);
-    return;
   }
-  if (imported && path.resolve(key, imported) !== required) {
-    await import(pathToFileURL(path.resolve(key, imported)).href);
-  }
+  await import(pathToFileURL(file).href);
 }
 
 const [mode, target, key] = process.argv.slice(2);
-if (mode === '--load') {
-  load(target).then(
-    () => note('/bdiff-loaded', target),
+if (mode === '--require' || mode === '--import') {
+  load(target, mode === '--import').then(
+    () => note('/bdiff-loaded', key),
     () => {
       process.exitCode = 1;
     },
@@ -120,6 +130,6 @@ if (mode === '--load') {
   });
   process.argv = [process.execPath, target, '--help'];
   Module.runMain();
-} else {
+} else if (!mode) {
   all();
 }
