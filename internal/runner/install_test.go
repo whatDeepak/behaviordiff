@@ -60,6 +60,10 @@ func TestProjectSettingsCannotSkipInstallScripts(t *testing.T) {
 		"global npmrc":    {".npmrc": "global=true\n"},
 		"global location": {".npmrc": "location=global\n"},
 		"ignore scripts":  {".npmrc": "ignore-scripts=true\n"},
+		"dry run":         {".npmrc": "dry-run=true\n"},
+		"prefix":          {".npmrc": "prefix=/tmp/elsewhere\n"},
+		"workspaces":      {".npmrc": "workspaces=true\n"},
+		"workspace":       {".npmrc": "workspace=nothing\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir, m := installRun(t, files)

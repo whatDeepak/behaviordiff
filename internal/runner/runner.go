@@ -275,7 +275,7 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 		// The shell waits for what the scripts leave running: the sandbox ends with its command.
 		// npm is kept off the fake ~/.npmrc, so that a package reading it stands out. Scripts inherit
 		// that setting, so one that finds the file through npm_config_userconfig is not seen.
-		cfg.Command = []string{"/bin/bash", "--norc", "-c", waitAll, "bash", npm, "rebuild", "--userconfig=/dev/null", "--offline", "--foreground-scripts", "--ignore-scripts=false",
+		cfg.Command = []string{"/bin/bash", "--norc", "-c", waitAll, "bash", npm, "rebuild", "--userconfig=/dev/null", "--global=false", "--location=project", "--offline", "--foreground-scripts", "--ignore-scripts=false",
 			"--script-shell=" + sandbox.ScriptShell, "--dangerously-allow-all-scripts", "--no-audit", "--no-fund"}
 		setup := testSetup(ws, o.Subdir)
 		// Mounted read-only, so no script can change what runs the ones after it.
