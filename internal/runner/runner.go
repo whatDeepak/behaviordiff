@@ -224,8 +224,7 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 	if _, err := NpmVersion(ctx, tools, filepath.Join(out, "prefetch-home")); err != nil {
 		return m, err
 	}
-	restoreNpmrc, err := holdNpmrc(ws, o.Subdir)
-	if err != nil {
+	if err := dropNpmrc(ws, o.Subdir); err != nil {
 		return m, err
 	}
 	// The lockfile and package.json can make npm read and write arbitrary paths, so npm only sees the
@@ -244,9 +243,6 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 	// npm has had write access to the workspace: check again before touching it from the host.
 	if serr := checkSubdir(ws, o.Subdir); serr != nil {
 		return m, serr
-	}
-	if rerr := restoreNpmrc(); rerr != nil {
-		return m, rerr
 	}
 	if err != nil {
 		_ = os.WriteFile(filepath.Join(out, "prefetch.log"), b, 0o644)
@@ -270,8 +266,8 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 	}
 	cfg := sandbox.Config{Workspace: ws, Home: home, ToolDirs: tools.Mounts, Subdir: o.Subdir, Env: env, Untrusted: true}
 	if !o.SkipInstallScripts {
-		// What the prefetch left out, run here instead: offline and traced. The flags outrank any
-		// .npmrc, so the project cannot switch its dependencies' scripts off or swap the shell.
+		// What the prefetch left out, run here instead: offline and traced. The project's .npmrc is
+		// gone and the flags outrank package.json, so scripts stay on and use this shell.
 		// The shell waits for what the scripts leave running: the sandbox ends with its command.
 		// npm is kept off the fake ~/.npmrc, so that a package reading it stands out. Scripts inherit
 		// that setting, so one that finds the file through npm_config_userconfig is not seen.

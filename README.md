@@ -132,7 +132,7 @@ During the test run, `io_uring` is unavailable (work done through it would not b
 - A secret moved or linked to another name through a symlink or a `/proc` path, and then read there, is not reported.
 - There may be ways around the trace that nobody has found yet. A clean result is not proof that a package is safe.
 
-The prefetch refuses git dependencies (`--allow-git=none`, so npm 11.10 or later is required), runs inside bubblewrap (network on, only the run's workspace, npm cache and Node install visible), ignores the project's `.npmrc` (private registries do not work), and refuses a symlinked lockfile, `package.json` or `--subdir`. `file:` dependencies outside the project do not install. A lockfile can still name any URL, which the prefetch will request.
+The prefetch refuses git dependencies (`--allow-git=none`, so npm 11.10 or later is required), runs inside bubblewrap (network on, only the run's workspace, npm cache and Node install visible), ignores the project's `.npmrc` (private registries do not work; the test and script runs ignore it too, because it can switch them off), and refuses a symlinked lockfile, `package.json` or `--subdir`. `file:` dependencies outside the project do not install. A lockfile can still name any URL, which the prefetch will request.
 
 `--jobs` runs tests in parallel. It saved time (81 s to 28 s for 5 runs of express at 5 jobs, on a 12-CPU machine with 3 GB for WSL) but made every run of a time-sensitive suite (sinon) fail, so the default is 1.
 
