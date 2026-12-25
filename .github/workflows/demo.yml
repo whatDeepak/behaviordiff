@@ -35,7 +35,25 @@ jobs:
         env:
           BDIFF_TOOL_ROOT: ${{ runner.temp }}/bd-tool
         run: go test -count=1 ./...
-      # A test command that loads nothing: the change is not exercised.
+      # A test command that loads nothing: loading the changed package still finds the added behavior.
+      - uses: ./
+        id: onload
+        with:
+          project: fixtures/fx-exec
+          subdir: old
+          base-lockfile: fixtures/fx-exec/old/package-lock.json
+          head-lockfile: fixtures/fx-exec/new/package-lock.json
+          test-command: node -e 0
+          runs: "1"
+          comment: "false"
+          fail-on-findings: "false"
+      - name: The added exec must be found on load
+        env:
+          CODE: ${{ steps.onload.outputs.exit-code }}
+        run: |
+          echo "exit code $CODE"
+          test "$CODE" = 1
+      # With loading off as well, the change is not exercised.
       - uses: ./
         id: unused
         with:
@@ -46,6 +64,7 @@ jobs:
           test-command: node -e 0
           runs: "1"
           comment: "false"
+          load: "false"
       - name: Not exercised only warns by default
         env:
           CODE: ${{ steps.unused.outputs.exit-code }}
@@ -65,6 +84,7 @@ jobs:
           runs: "1"
           comment: "false"
           fail-on-not-exercised: "true"
+          load: "false"
       - name: It fails when asked to
         env:
           OUTCOME: ${{ steps.strict.outcome }}
