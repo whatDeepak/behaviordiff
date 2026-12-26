@@ -131,3 +131,8 @@
 - `check` works at a workspace root: members read from the base, their installed packages not copied.
 - Fixture `fx-workspace`. Results in `docs/releases/v0.3.0.md`.
 - Real repositories: 0 of 3 answered at first, 2 of 3 after changing test commands; socket.io has a git dependency.
+
+## v0.4 step 1: pnpm spike (2026-12-26)
+
+- pnpm 10, 11 and 12 look supportable if behaviordiff edits the copy's settings and refuses non-registry dependencies itself (not built). `docs/spikes/pnpm.md`.
+- No product code changed. Real public projects not tried.
