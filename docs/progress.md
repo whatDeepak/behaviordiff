@@ -136,3 +136,10 @@
 
 - pnpm 10, 11 and 12 look supportable if behaviordiff edits the copy's settings and refuses non-registry dependencies itself (not built). `docs/spikes/pnpm.md`.
 - No product code changed. Real public projects not tried.
+
+## v0.4 PR 1: a pnpm project runs sandboxed (2026-12-26)
+
+- `behaviordiff run` installs a `pnpm-lock.yaml` project with pnpm 10.34+ or 12.31+. `check` not yet.
+- pnpm 10 does not use the script wrapper for dependencies' scripts: a failing one fails the rebuild, and later scripts may not run.
+- New dependency `go.yaml.in/yaml/v3`.
+- Planted-settings tests pass on 10.34.10 and 12.31.0.
