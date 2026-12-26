@@ -39,8 +39,9 @@ fi
 # The base is read through this folder, also when the head lockfile is given.
 [ "$(realpath -e "$dir")" = "$(realpath -s "$dir")" ] || fail "the project is reached through a symlink, which is refused"
 
-base=${BD_BASE_LOCKFILE:-}
-if [ -z "$base" ]; then
+if [ -n "${BD_BASE_LOCKFILE:-}" ]; then
+  from=(--base "$BD_BASE_LOCKFILE")
+else
   ref=${BD_BASE_REF:-}
   [[ $ref =~ ^[0-9a-f]{40}$ ]] || fail "base-ref must be a full commit id (set base-ref outside pull_request events)"
   # The checkout of a pull request is a merge into the current base branch, which may have moved on
@@ -61,14 +62,13 @@ if [ -z "$base" ]; then
   if git -C "$dir" cat-file -e "$ref:./npm-shrinkwrap.json" 2>/dev/null; then
     fail "the base commit has npm-shrinkwrap.json, which is not supported"
   fi
-  mkdir "$work/base"
-  git -C "$dir" show "$ref:./package-lock.json" >"$work/base/package-lock.json"
-  git -C "$dir" show "$ref:./package.json" >"$work/base/package.json" || fail "the base commit has no package.json there"
-  base=$work/base/package-lock.json
-  if cmp -s "$base" "$head"; then
+  git -C "$dir" cat-file -e "$ref:./package.json" 2>/dev/null || fail "the base commit has no package.json there"
+  if cmp -s <(git -C "$dir" show "$ref:./package-lock.json") "$head"; then
     printf '## behaviordiff\n\nThe lockfile did not change; nothing to compare.\n' >"$report"
     finish 0
   fi
+  # The binary reads the base files from the commit itself, a workspace's member manifests included.
+  from=(--base-ref "$ref")
 fi
 
 read -r -a test_command <<<"${BD_TEST_COMMAND:-npm test}"
@@ -77,7 +77,7 @@ options=()
 [ "${BD_LOAD:-true}" != false ] || options+=(--no-load)
 [ "${BD_STRICT:-false}" != true ] || options+=(--strict)
 code=0
-"$bd" check --project "$project" --subdir "${BD_SUBDIR:-}" --base "$base" --head "$head" --tool-root "$tool" \
+"$bd" check --project "$project" --subdir "${BD_SUBDIR:-}" "${from[@]}" --head "$head" --tool-root "$tool" \
   --runs "${BD_RUNS:-5}" --jobs "${BD_JOBS:-1}" --out "$work/out" ${options[@]+"${options[@]}"} -- "${test_command[@]}" >"$report" || code=$?
 # Exit 3 with no run to blame and lockfiles that could be read means only that the tests never opened
 # a changed package. Anything that cannot be read keeps the stricter meaning.

@@ -38,12 +38,23 @@ type Options struct {
 	// Load lists lockfile keys, such as node_modules/x, to load after the tests in a third traced
 	// phase. Nil leaves the phase out; empty runs it with nothing, so that two sides stay comparable.
 	Load []string
+	// Members lists a workspace's member folders, relative to Subdir.
+	Members []string
 }
 
 // applyOverlay replaces files in the workspace copy. The destination is removed first, so a symlink
 // copied from the project is never written through. An empty source only removes.
 func applyOverlay(ws string, files map[string]string) error {
 	for rel, src := range files {
+		if !filepath.IsLocal(rel) {
+			return fmt.Errorf("%s is not inside the project", rel)
+		}
+		if ok, err := folder(ws, filepath.Dir(rel), src != ""); err != nil || !ok {
+			if err != nil {
+				return err
+			}
+			continue // nothing to remove
+		}
 		dst := filepath.Join(ws, rel)
 		if err := os.Remove(dst); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
@@ -60,6 +71,28 @@ func applyOverlay(ws string, files map[string]string) error {
 		}
 	}
 	return nil
+}
+
+// folder reports whether ws/rel is there, creating it if asked. No level of it may be a symlink: the
+// project chose these names, and writing through one would reach host files.
+func folder(ws, rel string, create bool) (bool, error) {
+	for _, d := range dirs(ws, rel)[1:] {
+		st, err := os.Lstat(d)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			if !create {
+				return false, nil
+			}
+			if err := os.Mkdir(d, 0o755); err != nil {
+				return false, err
+			}
+		case err != nil:
+			return false, err
+		case !st.IsDir():
+			return false, fmt.Errorf("%s is not a directory (symlinks are refused)", d)
+		}
+	}
+	return true, nil
 }
 
 // cleanWork removes the per-run copies of the project and the fake homes. Errors are ignored: a
@@ -187,7 +220,7 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 			return m, err
 		}
 	}
-	if err := copyTree(o.ProjectRoot, ws, o.Subdir); err != nil {
+	if err := copyTree(o.ProjectRoot, ws, o.Subdir, o.Members...); err != nil {
 		return m, fmt.Errorf("copy project: %w", err)
 	}
 	// Before the overlay, which writes into subdir.
@@ -276,7 +309,7 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 		// that setting, so one that finds the file through npm_config_userconfig is not seen.
 		cfg.Command = []string{"/bin/bash", "--norc", "-c", waitAll, "bash", npm, "rebuild", "--userconfig=/dev/null", "--global=false", "--location=project", "--offline", "--foreground-scripts", "--ignore-scripts=false",
 			"--script-shell=" + sandbox.ScriptShell, "--dangerously-allow-all-scripts", "--no-audit", "--no-fund"}
-		setup := testSetup(ws, o.Subdir)
+		setup := testSetup(ws, o.Subdir, o.Members...)
 		// Mounted read-only, so no script can change what runs the ones after it.
 		shell := filepath.Join(out, "script-shell")
 		if err := os.WriteFile(shell, []byte(scriptShell), 0o755); err != nil {
@@ -290,7 +323,7 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 			return m, fmt.Errorf("install scripts: %w", err)
 		}
 		m.InstallExit, m.InstallTimedOut = t.exit, t.timedOut
-		for name, state := range testSetup(ws, o.Subdir) {
+		for name, state := range testSetup(ws, o.Subdir, o.Members...) {
 			if setup[name] != state {
 				m.InstallChanged = append(m.InstallChanged, name)
 			}
@@ -417,11 +450,16 @@ func traced(ctx context.Context, out, suffix, bwrap string, cfg sandbox.Config, 
 }
 
 // testSetup describes what decides what the test run does: package.json and .npmrc at the workspace
-// root and at every level down to subdir, any of which npm may take as the project root.
-func testSetup(ws, subdir string) map[string]string {
+// root and at every level down to subdir, any of which npm may take as the project root, and each
+// workspace member's package.json.
+func testSetup(ws, subdir string, members ...string) map[string]string {
 	names := []string{"package.json", ".npmrc"}
 	for d := filepath.Clean(subdir); d != "."; d = filepath.Dir(d) {
 		names = append(names, d, filepath.Join(d, "package.json"), filepath.Join(d, ".npmrc"))
+	}
+	for _, m := range members {
+		d := filepath.Join(subdir, m)
+		names = append(names, d, filepath.Join(d, "package.json"))
 	}
 	out := map[string]string{}
 	for _, name := range names {
@@ -435,7 +473,11 @@ func exists(path string) bool {
 	return err == nil
 }
 
-func copyTree(src, dst, subdir string) error {
+func copyTree(src, dst, subdir string, members ...string) error {
+	var memberModules []string
+	for _, m := range members {
+		memberModules = append(memberModules, filepath.Join(subdir, m, "node_modules"))
+	}
 	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -446,6 +488,7 @@ func copyTree(src, dst, subdir string) error {
 		// A node_modules symlink is never copied: npm would follow it.
 		installed := d.Name() == "node_modules" &&
 			(d.Type()&fs.ModeSymlink != 0 || rel == "node_modules" || rel == filepath.Join(subdir, "node_modules") ||
+				slices.Contains(memberModules, rel) ||
 				exists(filepath.Join(p, ".package-lock.json")))
 		if d.Name() == ".git" || installed {
 			if d.IsDir() {

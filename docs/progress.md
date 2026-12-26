@@ -125,3 +125,9 @@
 - The release workflow also pushes the Docker image to ghcr.io; not yet run.
 - The Action was tried from a second repository at v0.1.1: a harmless update passed, the planted one
   failed with a comment.
+
+## v0.3.0: npm workspaces (2026-12-26)
+
+- `check` works at a workspace root: members read from the base, their installed packages not copied.
+- Fixture `fx-workspace`. Results in `docs/releases/v0.3.0.md`.
+- Real repositories: 0 of 3 answered at first, 2 of 3 after changing test commands; socket.io has a git dependency.

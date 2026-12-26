@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/whatDeepak/behaviordiff/internal/check"
 )
 
 // currentDir is the working directory by its real path: a lockfile reached through a symlink is
@@ -19,8 +21,8 @@ func currentDir() (string, error) {
 	return filepath.EvalSymlinks(d)
 }
 
-// baseFromRef writes the package-lock.json and package.json that ref holds for dir into out, and
-// returns the lockfile's path.
+// baseFromRef writes the package-lock.json and package.json that ref holds for dir into out, with a
+// workspace's member manifests, and returns the lockfile's path.
 func baseFromRef(project, dir, ref, out string) (string, error) {
 	git := func(args ...string) ([]byte, error) {
 		return exec.Command("git", append([]string{"-C", dir}, args...)...).Output()
@@ -60,12 +62,31 @@ func baseFromRef(project, dir, ref, out string) (string, error) {
 	if _, err := git("cat-file", "-e", sha+":./npm-shrinkwrap.json"); err == nil {
 		return "", fmt.Errorf("%s has npm-shrinkwrap.json, which is not supported", ref)
 	}
-	for _, name := range []string{"package-lock.json", "package.json"} {
+	save := func(name string) ([]byte, error) {
 		b, err := git("cat-file", "blob", sha+":./"+name)
 		if err != nil {
-			return "", fmt.Errorf("%s has no %s there", ref, name)
+			return nil, fmt.Errorf("%s has no %s there", ref, name)
 		}
-		if err := os.WriteFile(filepath.Join(out, name), b, 0o644); err != nil {
+		p := filepath.Join(out, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			return nil, err
+		}
+		return b, os.WriteFile(p, b, 0o644)
+	}
+	lock, err := save("package-lock.json")
+	if err != nil {
+		return "", err
+	}
+	manifest, err := save("package.json")
+	if err != nil {
+		return "", err
+	}
+	members, err := check.Members(manifest, lock)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", ref, err)
+	}
+	for _, m := range members {
+		if _, err := save(m + "/package.json"); err != nil {
 			return "", err
 		}
 	}

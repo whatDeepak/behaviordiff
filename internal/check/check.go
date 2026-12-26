@@ -251,6 +251,7 @@ var dependencyFields = []string{"dependencies", "devDependencies", "optionalDepe
 // scripts and config, with the dependencies of the base. The head file is edited in place rather than
 // written out again, because a project's own tests may check its formatting and key order.
 func baseManifest(base, head []byte) ([]byte, error) {
+	base, head = withoutBOM(base), withoutBOM(head)
 	var b, h map[string]json.RawMessage
 	if err := json.Unmarshal(base, &b); err != nil {
 		return nil, fmt.Errorf("base package.json: %w", err)
@@ -320,10 +321,6 @@ func sameTests(o Options, files map[string]string, basePJ, headPJ string) error 
 	if headPJ == "" {
 		headPJ = filepath.Join(o.Runner.ProjectRoot, o.Runner.Subdir, "package.json")
 	}
-	b, err := os.ReadFile(basePJ)
-	if err != nil {
-		return err
-	}
 	st, err := os.Lstat(headPJ)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -331,26 +328,40 @@ func sameTests(o Options, files map[string]string, basePJ, headPJ string) error 
 	if err != nil || !st.Mode().IsRegular() {
 		return fmt.Errorf("%s is not a regular file", headPJ)
 	}
-	h, err := os.ReadFile(headPJ)
-	if err != nil {
-		return err
-	}
-	if string(b) == string(h) {
-		return nil
-	}
-	merged, err := baseManifest(b, h)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(o.OutDir, 0o755); err != nil {
-		return err
-	}
-	p, err := filepath.Abs(filepath.Join(o.OutDir, "old-package.json"))
+	p, err := mergeManifests(o.OutDir, "old-package.json", basePJ, headPJ)
 	if err != nil {
 		return err
 	}
 	files[filepath.Join(o.Runner.Subdir, "package.json")] = p
-	return os.WriteFile(p, merged, 0o644)
+	return nil
+}
+
+// mergeManifests returns the package.json for the old side: basePJ itself when the head's is the
+// same, and otherwise a file written into out.
+func mergeManifests(out, name, basePJ, headPJ string) (string, error) {
+	b, err := os.ReadFile(basePJ)
+	if err != nil {
+		return "", err
+	}
+	h, err := os.ReadFile(headPJ)
+	if err != nil {
+		return "", err
+	}
+	if string(b) == string(h) {
+		return basePJ, nil
+	}
+	merged, err := baseManifest(b, h)
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		return "", err
+	}
+	p, err := filepath.Abs(filepath.Join(out, name))
+	if err != nil {
+		return "", err
+	}
+	return p, os.WriteFile(p, merged, 0o644)
 }
 
 // within reports whether p is dir or below it, after resolving symlinks where they exist.
@@ -404,7 +415,7 @@ func checkTree(project, subdir string, files map[string]string) error {
 			return fmt.Errorf("%s: %w", filepath.Join(d, "package.json"), err)
 		}
 		if _, ok := pj["workspaces"]; ok {
-			return fmt.Errorf("--subdir %s is inside an npm workspace, which is not supported: npm would use the root lockfile", subdir)
+			return fmt.Errorf("--subdir %s is inside the npm workspace at %s, whose lockfile npm would use: point --project or --subdir at that folder", subdir, filepath.Join(project, d))
 		}
 	}
 	return nil
@@ -457,6 +468,12 @@ func Run(ctx context.Context, o Options) (Report, error) {
 	if err := sameTests(o, sides[0].files, rep.BasePackageJSON, rep.HeadPackageJSON); err != nil {
 		return rep, err
 	}
+	members, err := workspaceOverlay(o, [2]map[string]string{sides[0].files, sides[1].files},
+		[2]string{rep.BasePackageJSON, rep.HeadPackageJSON})
+	if err != nil {
+		return rep, err
+	}
+	o.Runner.Members = members
 	for _, s := range sides {
 		if err := checkTree(o.Runner.ProjectRoot, o.Runner.Subdir, s.files); err != nil {
 			return rep, err
