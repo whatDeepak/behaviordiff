@@ -28,8 +28,8 @@ type Options struct {
 	OutDir      string // receives ws/, home/, trace.txt, stdout.txt, stderr.txt, meta.json,
 	// home-changes.json, and the -install counterparts of the trace, outputs and home changes
 	ToolRoot string            // holds node_modules/.bin/{node,npm}; empty uses the Node on PATH
-	NpmCache string            // npm cache for the prefetch; default OutDir/npm-cache. Share it to avoid re-downloads
-	TestCmd  []string          // default: npm test
+	NpmCache string            // npm cache or pnpm store for the prefetch; default OutDir/npm-cache. Share it to avoid re-downloads
+	TestCmd  []string          // default: npm test, or pnpm test
 	Timeout  time.Duration     // for the sandboxed test run, default 5 minutes
 	Overlay  map[string]string // workspace-relative path to host file that replaces it; "" removes it
 	KeepWork bool              // keep ws/, home/ and prefetch-home/ after the run (default: delete them to save disk)
@@ -98,7 +98,7 @@ func folder(ws, rel string, create bool) (bool, error) {
 // cleanWork removes the per-run copies of the project and the fake homes. Errors are ignored: a
 // leftover directory costs disk only and must not change a run's result.
 func cleanWork(out string) {
-	for _, d := range []string{"ws", "home", "prefetch-home"} {
+	for _, d := range []string{"ws", "home", "prefetch-home", "empty-store"} {
 		_ = os.RemoveAll(filepath.Join(out, d))
 	}
 }
@@ -188,13 +188,9 @@ func compareHome(home string, before sandbox.Snapshot, name string) (sandbox.Sna
 // recorded in Meta.ExitCode. An error means the prefetch or the sandbox itself could not run.
 func Run(ctx context.Context, o Options) (Meta, error) {
 	m := Meta{Project: o.ProjectRoot, Subdir: o.Subdir, Started: time.Now().UTC()}
-	if len(o.TestCmd) == 0 {
-		o.TestCmd = []string{"npm", "test"}
-	}
 	if o.Timeout == 0 {
 		o.Timeout = 5 * time.Minute
 	}
-	m.TestCmd = o.TestCmd
 	out, err := filepath.Abs(o.OutDir)
 	if err != nil {
 		return m, err
@@ -204,7 +200,8 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 		return m, err
 	}
 	ws, home := filepath.Join(out, "ws"), filepath.Join(out, "home")
-	work := []string{ws, home, filepath.Join(out, "prefetch-home")}
+	store := filepath.Join(out, "empty-store")
+	work := []string{ws, home, filepath.Join(out, "prefetch-home"), store}
 	// A package from an earlier run can leave symlinks in these, and writing through one would reach
 	// host files. Never reuse them. This comes before cleanWork is deferred, so nothing is deleted.
 	for _, d := range work {
@@ -252,36 +249,54 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 	if err != nil {
 		return m, err
 	}
-	npm := filepath.Join(tools.Bin, "npm")
-	// No project or output .npmrc can apply.
-	if _, err := NpmVersion(ctx, tools, filepath.Join(out, "prefetch-home")); err != nil {
+	install := npmInstaller
+	if pnpmProject(ws, o.Subdir) {
+		install = pnpmInstaller
+	}
+	inst, err := install(ctx, tools, ws, o.Subdir, filepath.Join(out, "prefetch-home"))
+	if err != nil {
 		return m, err
 	}
-	if err := dropNpmrc(ws, o.Subdir); err != nil {
-		return m, err
+	if len(o.TestCmd) == 0 {
+		o.TestCmd = inst.test
 	}
-	// The lockfile and package.json can make npm read and write arbitrary paths, so npm only sees the
-	// workspace, its cache and the toolchain.
+	m.TestCmd = o.TestCmd
+	// The lockfile and package.json can make npm and pnpm read and write arbitrary paths, so they only
+	// see the workspace, the cache and the toolchain.
 	if err := os.MkdirAll(cache, 0o755); err != nil {
 		return m, err
 	}
-	pre := exec.CommandContext(ctx, bwrap, sandbox.Args(sandbox.Config{
-		Workspace: ws, Home: filepath.Join(out, "prefetch-home"), Cache: cache, ToolDirs: tools.Mounts,
-		Subdir: o.Subdir, Network: true, ROFiles: resolverFiles(),
-		Env:     map[string]string{"HOME": sandbox.HomeDir, "PATH": tools.Bin + ":" + basePath, "npm_config_update_notifier": "false"},
-		Command: []string{npm, "ci", "--ignore-scripts", "--allow-git=none", "--no-audit", "--no-fund", "--cache", sandbox.CacheDir},
-	})...)
-	pre.Env = []string{"PATH=" + basePath}
-	b, err := pre.CombinedOutput()
-	// npm has had write access to the workspace: check again before touching it from the host.
-	if serr := checkSubdir(ws, o.Subdir); serr != nil {
-		return m, serr
-	}
-	if err != nil {
-		_ = os.WriteFile(filepath.Join(out, "prefetch.log"), b, 0o644)
-		return m, fmt.Errorf("prefetch failed (see %s): %w", filepath.Join(out, "prefetch.log"), err)
+	var log []byte
+	for _, step := range inst.fetch {
+		args := sandbox.Config{
+			Workspace: ws, Home: filepath.Join(out, "prefetch-home"), Cache: cache, ToolDirs: tools.Mounts,
+			Subdir: o.Subdir, Network: step.network,
+			Env:     map[string]string{"HOME": sandbox.HomeDir, "PATH": tools.Bin + ":" + basePath, "CI": "true", "npm_config_update_notifier": "false"},
+			Command: step.command,
+		}
+		if step.network {
+			args.ROFiles = resolverFiles()
+		}
+		pre := exec.CommandContext(ctx, bwrap, sandbox.Args(args)...)
+		pre.Env = []string{"PATH=" + basePath}
+		b, err := pre.CombinedOutput()
+		log = append(log, b...)
+		// The installer has had write access to the workspace: check again before touching it from the host.
+		if serr := checkSubdir(ws, o.Subdir); serr != nil {
+			return m, serr
+		}
+		if err != nil {
+			_ = os.WriteFile(filepath.Join(out, "prefetch.log"), log, 0o644)
+			return m, fmt.Errorf("prefetch failed (see %s): %w", filepath.Join(out, "prefetch.log"), err)
+		}
 	}
 	m.PrefetchOK = true
+	if inst.afterFetch != nil {
+		if err := inst.afterFetch(); err != nil {
+			return m, err
+		}
+	}
+	members := slices.Concat(o.Members, inst.members)
 
 	// Taken after the prefetch, and again between the phases, so that each shows only its own changes.
 	before, err := sandbox.TakeSnapshot(home)
@@ -297,19 +312,18 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 		// stop scripts from running while npm reports success.
 		"npm_config_script_shell": "/bin/sh", "npm_config_ignore_scripts": "false", "npm_config_usage": "false",
 	}
+	for k, v := range inst.env {
+		env[k] = v
+	}
 	for k, v := range can.Env {
 		env[k] = v
 	}
 	cfg := sandbox.Config{Workspace: ws, Home: home, ToolDirs: tools.Mounts, Subdir: o.Subdir, Env: env, Untrusted: true}
 	if !o.SkipInstallScripts {
-		// What the prefetch left out, run here instead: offline and traced. The project's .npmrc is
-		// gone and the flags outrank package.json, so scripts stay on and use this shell.
+		// What the prefetch left out, run here instead: offline and traced.
 		// The shell waits for what the scripts leave running: the sandbox ends with its command.
-		// npm is kept off the fake ~/.npmrc, so that a package reading it stands out. Scripts inherit
-		// that setting, so one that finds the file through npm_config_userconfig is not seen.
-		cfg.Command = []string{"/bin/bash", "--norc", "-c", waitAll, "bash", npm, "rebuild", "--userconfig=/dev/null", "--global=false", "--location=project", "--offline", "--foreground-scripts", "--ignore-scripts=false",
-			"--script-shell=" + sandbox.ScriptShell, "--dangerously-allow-all-scripts", "--no-audit", "--no-fund"}
-		setup := testSetup(ws, o.Subdir, o.Members...)
+		cfg.Command = append([]string{"/bin/bash", "--norc", "-c", waitAll, "bash"}, inst.rebuild...)
+		setup := testSetup(ws, o.Subdir, members...)
 		// Mounted read-only, so no script can change what runs the ones after it.
 		shell := filepath.Join(out, "script-shell")
 		if err := os.WriteFile(shell, []byte(scriptShell), 0o755); err != nil {
@@ -317,13 +331,16 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 		}
 		install := cfg
 		install.Command, install.Shell = cfg.Command, shell
+		if inst.emptyStore {
+			install.Cache = store
+		}
 		// A failure still leaves tests to run; it is recorded and makes the run inconclusive.
 		t, err := traced(ctx, out, "-install", bwrap, install, o.Timeout)
 		if err != nil {
 			return m, fmt.Errorf("install scripts: %w", err)
 		}
 		m.InstallExit, m.InstallTimedOut = t.exit, t.timedOut
-		for name, state := range testSetup(ws, o.Subdir, o.Members...) {
+		for name, state := range testSetup(ws, o.Subdir, members...) {
 			if setup[name] != state {
 				m.InstallChanged = append(m.InstallChanged, name)
 			}
@@ -453,9 +470,9 @@ func traced(ctx context.Context, out, suffix, bwrap string, cfg sandbox.Config, 
 // root and at every level down to subdir, any of which npm may take as the project root, and each
 // workspace member's package.json.
 func testSetup(ws, subdir string, members ...string) map[string]string {
-	names := []string{"package.json", ".npmrc"}
+	names := []string{"package.json", ".npmrc", "pnpm-workspace.yaml"}
 	for d := filepath.Clean(subdir); d != "."; d = filepath.Dir(d) {
-		names = append(names, d, filepath.Join(d, "package.json"), filepath.Join(d, ".npmrc"))
+		names = append(names, d, filepath.Join(d, "package.json"), filepath.Join(d, ".npmrc"), filepath.Join(d, "pnpm-workspace.yaml"))
 	}
 	for _, m := range members {
 		d := filepath.Join(subdir, m)
