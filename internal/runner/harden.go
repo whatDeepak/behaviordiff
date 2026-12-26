@@ -59,7 +59,7 @@ func checkNoSymlinks(ws, subdir string) error {
 	if err := checkSubdir(ws, subdir); err != nil {
 		return err
 	}
-	for _, name := range []string{"package.json", "package-lock.json", "npm-shrinkwrap.json"} {
+	for _, name := range []string{"package.json", "package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"} {
 		p := filepath.Join(ws, subdir, name)
 		st, err := os.Lstat(p)
 		if errors.Is(err, fs.ErrNotExist) {
