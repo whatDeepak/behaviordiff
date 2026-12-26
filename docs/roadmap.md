@@ -6,7 +6,6 @@ Goal: one tool that is installed with one command, like Trivy, or used in CI wit
 
 | Limit | Approach | Effort |
 |---|---|---|
-| No npm workspaces | Install from the root lockfile and test the member | Medium |
 | npm only (no pnpm, Yarn) | An install adapter for each; the comparison is unchanged | Medium each |
 | No committed lockfile | Resolve both sides from the old and new `package.json` | Not yet sized |
 | No private registries | Give a trusted token to the install step only, never to tests or from the project's own `.npmrc` | Small to medium |
@@ -21,8 +20,10 @@ Not planned: native macOS or Windows. The sandbox and the recording are Linux-sp
 1. **v0.1:** install script and downloadable Linux binaries, `behaviordiff check --base-ref main`, `behaviordiff doctor`, a license, a public repository, the Action pinned to a release.
 2. **v0.2:** a published Docker image for Docker Desktop on Windows. It needs two loosened container
    settings; macOS has not been tried, and Linux uses the binary (`docs/docker-test.md`).
-3. **v0.3:** workspaces and pnpm.
-4. **Later:** private registries, Yarn, a second language, ordered by what users ask for.
+3. **v0.3:** npm workspaces.
+4. **v0.4:** pnpm, starting with a spike on how it runs under the sandbox (`.pnpmfile.cjs` hooks run code
+   during install).
+5. **Later:** private registries, Yarn, a second language, ordered by what users ask for.
 
 Each release has notes with its measured results in `docs/releases/`.
 

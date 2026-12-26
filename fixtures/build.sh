@@ -61,6 +61,33 @@ EOF
   done
 done
 
+# workspace fixture: two members; v2 moves only `app` to fx-exec 2.0.0, so one of the two copies is
+# nested under a member. It reuses the fx-exec tarballs.
+rm -rf fx-workspace
+mkdir -p fx-workspace/tarballs
+cp fx-exec/tarballs/*.tgz fx-workspace/tarballs/
+for side in old new; do
+  if [ $side = old ]; then ver=1; else ver=2; fi
+  h="fx-workspace/$side"; mkdir -p "$h/test" "$h/packages/app" "$h/packages/lib"
+  printf '{\n  "name": "fx-workspace-host",\n  "version": "0.0.0",\n  "private": true,\n  "workspaces": ["packages/*"],\n  "scripts": { "test": "node --test" }\n}\n' > "$h/package.json"
+  for m in app lib; do
+    v=1; if [ $m = app ]; then v=$ver; fi
+    printf '{\n  "name": "fx-%s",\n  "version": "0.0.0",\n  "private": true,\n  "dependencies": { "fx-exec": "file:../../../tarballs/fx-exec-%s.0.0.tgz" }\n}\n' "$m" "$v" > "$h/packages/$m/package.json"
+    echo "module.exports = require('fx-exec').slugify;" > "$h/packages/$m/index.js"
+  done
+  cat > "$h/test/slugify.test.js" <<'EOF'
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+
+for (const m of ['app', 'lib']) {
+  test(m, () => assert.strictEqual(require(`../packages/${m}`)('Hello World'), 'hello-world'));
+}
+EOF
+  (cd "$h" && npm install --package-lock-only --ignore-scripts --no-audit --no-fund --silent)
+done
+# end workspace fixture
+
 # What each fixture must surface, exactly (checked by internal/fixtures tests, used on Day 5).
 cat > expected.json <<'EOF'
 {

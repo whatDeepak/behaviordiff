@@ -172,3 +172,10 @@ used is not seen.
 - Replaces the 2026-12-23 choice to move it aside for `npm ci` only: a setting in it could stop install scripts or tests while npm reported success.
 - The run's copy loses it from the root down to `--subdir`. Removing every setting one at a time was rejected: a setting nobody thought of would get through.
 - An `.npmrc` in another folder is kept (tests may read it); `script-shell`, `ignore-scripts` and `usage` are pinned through the environment for an `npm` run there.
+
+## 2026-12-26 npm workspaces
+
+- Members are the lockfile's packages outside `node_modules`, only when the root `package.json` declares `workspaces`, so other projects behave as before. Expanding the `workspaces` globs ourselves was rejected: npm already wrote the answer into the lockfile.
+- The paths come from the pull request, so one that leaves the project or passes through a symlink is refused, and the run's copy is never written through a symlink.
+- Both sides run the head's member scripts with the base's dependencies, as at the root. `--subdir` pointing at a member stays refused.
+- A package nested under a member can have a failing install script excused like any installed package; a member's own cannot.
