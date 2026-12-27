@@ -171,3 +171,5 @@
 ## v0.4.0 prepared (2026-12-28)
 
 - README pins and release notes. Not tagged.
+- Docker test on the built image (Docker Desktop 27.4.0): 6 of 6 npm fixtures flagged, the same lockfile
+  adds nothing.

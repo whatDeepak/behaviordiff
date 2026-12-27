@@ -100,7 +100,7 @@ It reads the old lockfile and `package.json` from the base commit, runs the pull
 
 Current status, results and what comes next are in the release notes: [v0.4.0](docs/releases/v0.4.0.md).
 
-Measured at v0.1.0 on one machine (WSL2), and not re-run since, except the fixtures ([v0.1.1](docs/releases/v0.1.1.md)). The marks were written down before measuring; how, and every miss, is in [docs/measurements.md](docs/measurements.md).
+Measured at v0.1.0 on one machine (WSL2), and the full table has not been re-run since; later partial runs are in the release notes. The marks were written down before measuring; how, and every miss, is in [docs/measurements.md](docs/measurements.md).
 
 | What | Result | Mark |
 | --- | --- | --- |
@@ -126,6 +126,8 @@ Measured at v0.1.0 on one machine (WSL2), and not re-run since, except the fixtu
 - The details of what the trace can miss are under [What it can't promise](#what-it-cant-promise).
 
 ## How it works
+
+The commands below are npm's; a pnpm project uses pnpm's.
 
 1. **Prefetch** (network on): `npm ci --ignore-scripts` inside bubblewrap, with a clean environment and its own HOME and cache. No package code runs.
 2. **Test** (network off): first the install scripts the prefetch skipped (`npm rebuild`), traced, then the project's test command runs inside bubblewrap with `--unshare-net`, an empty root with only `/usr`, `/etc`, the toolchain and the workspace mounted, and a fake HOME holding randomly generated canary credentials. `strace -f` wraps the whole sandbox from outside, so package code cannot touch the trace.
