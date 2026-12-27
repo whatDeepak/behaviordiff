@@ -180,3 +180,10 @@
 - The repo sits in WSL and Claude Code runs on Windows. There the template's Stop hook skipped silently
   (git refused the path), so `.claude/hooks/wsl.mjs` runs both hooks inside the distro.
 - The Stop hook runs gofmt, vet and `go test ./...` without the sandboxed tests; run those by hand.
+
+## Action allows node's and pnpm's install scripts (2026-12-28)
+
+- npm 12 skips install scripts that `allowScripts` does not cover (npm 11 runs them and warns). Tried with
+  npm 12.2.3: `node` was missing and `pnpm` 12.31.0 failed with "exec format error", as its placeholder has no
+  shebang. pnpm 10 has no install script. `setup.sh` now allows `node` and `pnpm` in the tool root's
+  `package.json`, by name. The new test passes with npm 11.21.3 and 12.2.3.
