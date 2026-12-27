@@ -231,7 +231,8 @@ func runCheck(args []string, out, errw io.Writer) int {
 		r.ProjectRoot = d
 	}
 	dir := filepath.Join(r.ProjectRoot, r.Subdir)
-	if o.Head == "" {
+	chosen := o.Head != ""
+	if !chosen {
 		has := func(name string) bool {
 			_, err := os.Lstat(filepath.Join(dir, name))
 			return err == nil
@@ -269,7 +270,7 @@ func runCheck(args []string, out, errw io.Writer) int {
 			return fail(err)
 		}
 		defer os.RemoveAll(tmp)
-		base, err := baseFromRef(r.ProjectRoot, dir, *baseRef, tmp, filepath.Base(o.Head))
+		base, err := baseFromRef(r.ProjectRoot, dir, *baseRef, tmp, filepath.Base(o.Head), chosen)
 		if err != nil {
 			return fail(err)
 		}

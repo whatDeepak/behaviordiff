@@ -27,10 +27,22 @@ fail() {
   finish 2
 }
 
-head=${BD_HEAD_LOCKFILE:-$dir/package-lock.json}
-[ -f "$head" ] || fail "no package-lock.json in the project"
+# The lockfile's name picks the package manager, as in `behaviordiff check`.
+if [ -n "${BD_HEAD_LOCKFILE:-}" ]; then
+  head=$BD_HEAD_LOCKFILE
+elif [ -e "$dir/pnpm-lock.yaml" ]; then
+  if [ -e "$dir/package-lock.json" ] || [ -e "$dir/npm-shrinkwrap.json" ]; then
+    fail "the project has lockfiles of both npm and pnpm: set head-lockfile to the one to compare"
+  fi
+  head=$dir/pnpm-lock.yaml
+else
+  head=$dir/package-lock.json
+fi
+pm=npm lock=package-lock.json
+[ "${head##*/}" != pnpm-lock.yaml ] || pm=pnpm lock=pnpm-lock.yaml
+[ -f "$head" ] || fail "no package-lock.json or pnpm-lock.yaml in the project"
 # npm installs from a shrinkwrap when there is one, so comparing package-lock.json would say nothing.
-if [ -z "${BD_HEAD_LOCKFILE:-}" ] && [ -e "$dir/npm-shrinkwrap.json" ]; then
+if [ "$pm" = npm ] && [ -z "${BD_HEAD_LOCKFILE:-}" ] && [ -e "$dir/npm-shrinkwrap.json" ]; then
   fail "the project has npm-shrinkwrap.json, which is not supported"
 fi
 
@@ -58,12 +70,22 @@ else
   [ "$(git -C "$dir" rev-parse --show-toplevel)" = "$(git rev-parse --show-toplevel)" ] ||
     fail "the project is a repository of its own (a submodule?), which is refused"
   # "./" makes git resolve the path from the directory, not from the repository root.
-  git -C "$dir" cat-file -e "$ref:./package-lock.json" 2>/dev/null || fail "the base commit has no package-lock.json there"
-  if git -C "$dir" cat-file -e "$ref:./npm-shrinkwrap.json" 2>/dev/null; then
+  git -C "$dir" cat-file -e "$ref:./$lock" 2>/dev/null || fail "the base commit has no $lock there"
+  if [ "$pm" = npm ] && git -C "$dir" cat-file -e "$ref:./npm-shrinkwrap.json" 2>/dev/null; then
     fail "the base commit has npm-shrinkwrap.json, which is not supported"
   fi
   git -C "$dir" cat-file -e "$ref:./package.json" 2>/dev/null || fail "the base commit has no package.json there"
-  if cmp -s <(git -C "$dir" show "$ref:./package-lock.json") "$head"; then
+  # A project changing package manager may have had the new one's lockfile lying there, unused.
+  if [ -z "${BD_HEAD_LOCKFILE:-}" ]; then
+    others=(pnpm-lock.yaml)
+    [ "$pm" = npm ] || others=(package-lock.json npm-shrinkwrap.json)
+    for other in "${others[@]}"; do
+      if git -C "$dir" cat-file -e "$ref:./$other" 2>/dev/null; then
+        fail "the base commit has $other: the package manager may have changed, which cannot be compared (set head-lockfile to the lockfile that is installed)"
+      fi
+    done
+  fi
+  if cmp -s <(git -C "$dir" show "$ref:./$lock") "$head"; then
     printf '## behaviordiff\n\nThe lockfile did not change; nothing to compare.\n' >"$report"
     finish 0
   fi
@@ -71,7 +93,22 @@ else
   from=(--base-ref "$ref")
 fi
 
-read -r -a test_command <<<"${BD_TEST_COMMAND:-npm test}"
+# pnpm goes into the tool root beside node, from the npm registry, as node and npm do. A tool root
+# given by the caller is used as it is.
+if [ "$pm" = pnpm ] && [ -z "${BD_TOOL_ROOT:-}" ]; then
+  version=${BD_PNPM_VERSION:-}
+  if [ -z "$version" ]; then
+    version=12
+    # The manifest is the pull request's: it only chooses between the two.
+    ! node -e 'process.exit(String(JSON.parse(require("fs").readFileSync(process.argv[1])).packageManager).startsWith("pnpm@10.") ? 0 : 1)' \
+      "$dir/package.json" 2>/dev/null || version=10
+  fi
+  [[ $version =~ ^1[02](\.[0-9]+){0,2}$ ]] || fail "pnpm-version must be a version of pnpm 10 or 12"
+  # Run from outside the checkout, so that no project .npmrc applies.
+  (cd "$RUNNER_TEMP" && npm install --prefix "$tool" --no-audit --no-fund "pnpm@$version" >&2) || fail "could not install pnpm $version"
+fi
+
+read -r -a test_command <<<"${BD_TEST_COMMAND:-$pm test}"
 options=()
 [ "${BD_INSTALL_SCRIPTS:-true}" != false ] || options+=(--no-install-scripts)
 [ "${BD_LOAD:-true}" != false ] || options+=(--no-load)

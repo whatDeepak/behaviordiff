@@ -6,7 +6,9 @@ Goal: one tool that is installed with one command, like Trivy, or used in CI wit
 
 | Limit | Approach | Effort |
 |---|---|---|
-| npm only (no pnpm, Yarn) | An install adapter for each; the comparison is unchanged | Medium each |
+| npm and pnpm only (no Yarn) | An install adapter for each; the comparison is unchanged | Medium |
+| pnpm 11, and `github:` or URL dependencies with pnpm | Not yet sized | |
+| The Docker image is npm only | Add pnpm to the image | Small |
 | No committed lockfile | Resolve both sides from the old and new `package.json` | Not yet sized |
 | No private registries | Give a trusted token to the install step only, never to tests or from the project's own `.npmrc` | Small to medium |
 | Linux only | A Docker image covers Windows (v0.2); it does not start on Docker on Ubuntu, and macOS needs an arm64 build and a test | Unknown |
@@ -21,8 +23,7 @@ Not planned: native macOS or Windows. The sandbox and the recording are Linux-sp
 2. **v0.2:** a published Docker image for Docker Desktop on Windows. It needs two loosened container
    settings; macOS has not been tried, and Linux uses the binary (`docs/docker-test.md`).
 3. **v0.3:** npm workspaces.
-4. **v0.4:** pnpm, starting with a spike on how it runs under the sandbox (`.pnpmfile.cjs` hooks run code
-   during install).
+4. **v0.4:** pnpm 10 and 12 (`docs/spikes/pnpm.md`).
 5. **Later:** private registries, Yarn, a second language, ordered by what users ask for.
 
 Each release has notes with its measured results in `docs/releases/`.

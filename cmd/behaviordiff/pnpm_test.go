@@ -161,3 +161,34 @@ func TestCheckRefusesMixedPnpmAndNpm(t *testing.T) {
 		}
 	}
 }
+
+// doctor says which pnpm it found, and that one is missing only fails in a pnpm project.
+func TestDoctorReportsPnpm(t *testing.T) {
+	roots := filepath.SplitList(os.Getenv("BDIFF_PNPM_ROOTS"))
+	if len(roots) == 0 {
+		t.Skip("BDIFF_PNPM_ROOTS not set")
+	}
+	var out, errw bytes.Buffer
+	for _, root := range roots {
+		out.Reset()
+		run([]string{"doctor", "--tool-root", root}, &out, &errw)
+		if !strings.Contains(out.String(), "ok    pnpm ") {
+			t.Errorf("%s:\n%s", root, out.String())
+		}
+	}
+	empty := t.TempDir()
+	was, _ := os.Getwd()
+	os.Chdir(empty)
+	defer os.Chdir(was)
+	out.Reset()
+	run([]string{"doctor", "--tool-root", empty}, &out, &errw)
+	if !strings.Contains(out.String(), "--    pnpm ") {
+		t.Errorf("elsewhere:\n%s", out.String())
+	}
+	os.WriteFile("pnpm-lock.yaml", nil, 0o644)
+	out.Reset()
+	run([]string{"doctor", "--tool-root", empty}, &out, &errw)
+	if !strings.Contains(out.String(), "FAIL  pnpm ") {
+		t.Errorf("in a pnpm project:\n%s", out.String())
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -19,7 +20,7 @@ import (
 func runDoctor(args []string, out, errw io.Writer) int {
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
 	fs.SetOutput(errw)
-	toolRoot := fs.String("tool-root", "", "directory holding node_modules/.bin/{node,npm} (default: the Node on PATH)")
+	toolRoot := fs.String("tool-root", "", "directory holding node_modules/.bin/{node,npm}, and pnpm for pnpm projects (default: the Node on PATH)")
 	if err := fs.Parse(args); err != nil {
 		return check.ExitError
 	}
@@ -73,6 +74,17 @@ func runDoctor(args []string, out, errw io.Writer) int {
 			v = err.Error()
 		}
 		report("npm", v, "install npm 11.10 or later into the same Node (npm install -g npm@11)", err == nil)
+		// pnpm is needed only for pnpm projects, so without one it is a note elsewhere.
+		major, err := runner.PnpmVersion(context.Background(), tools, "/nonexistent")
+		_, noLock := os.Stat("pnpm-lock.yaml")
+		switch {
+		case err == nil:
+			report("pnpm", fmt.Sprintf("major version %d", major), "", true)
+		case noLock == nil:
+			report("pnpm", err.Error(), "install pnpm 10.34 or later, or 12.31 or later, into the same Node", false)
+		default:
+			fmt.Fprintf(out, "--    %-16s %s (needed only for pnpm projects)\n", "pnpm", err.Error())
+		}
 	}
 
 	git, err := first("git", "--version")

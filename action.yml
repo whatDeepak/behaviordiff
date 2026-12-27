@@ -18,8 +18,11 @@ inputs:
     description: New lockfile as a path, instead of the one in the project.
     default: ""
   test-command:
-    description: Test command, split on spaces.
-    default: npm test
+    description: 'Test command, split on spaces (default: npm test, or pnpm test for a pnpm project).'
+    default: ""
+  pnpm-version:
+    description: 'pnpm for a project with pnpm-lock.yaml, such as 10 or 12.31.0 (default: 10 if package.json names a pnpm 10, else 12).'
+    default: ""
   runs:
     default: "5"
   jobs:
@@ -86,6 +89,7 @@ runs:
         BD_BASE_LOCKFILE: ${{ inputs.base-lockfile }}
         BD_HEAD_LOCKFILE: ${{ inputs.head-lockfile }}
         BD_TEST_COMMAND: ${{ inputs.test-command }}
+        BD_PNPM_VERSION: ${{ inputs.pnpm-version }}
         BD_RUNS: ${{ inputs.runs }}
         BD_JOBS: ${{ inputs.jobs }}
         BD_INSTALL_SCRIPTS: ${{ inputs.install-scripts }}

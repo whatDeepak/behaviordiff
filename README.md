@@ -2,7 +2,7 @@
 
 **See what a dependency update actually does.** behaviordiff runs your project's own tests under the old lockfile and the new one, in an offline sandbox, and reports only the behaviors the update **added**: processes started, hosts looked up or connected to, secrets read, files written outside the project.
 
-**Preview (v0.3).** It helps a person review an update. It is not a malware detector: a clean result means "nothing new was seen", not "safe". Linux (or [Docker Desktop](#run-it-with-docker) on Windows) and npm only. Read [Limits](#limits) first.
+**Preview (v0.3).** It helps a person review an update. It is not a malware detector: a clean result means "nothing new was seen", not "safe". Linux (or [Docker Desktop](#run-it-with-docker) on Windows), npm and [pnpm](#pnpm). pnpm is on `main` and not in a release yet. Read [Limits](#limits) first.
 
 ## Demo
 
@@ -27,7 +27,7 @@ After under a minute (the report, shortened), with exit code 1:
 
 ## Install
 
-Needs x86_64 Linux (or WSL2), `bwrap` 0.8 or later, `strace`, git, and Node with npm 11.10 or later.
+Needs x86_64 Linux (or WSL2), `bwrap` 0.8 or later, `strace`, git, and Node with npm 11.10 or later. A pnpm project also needs [pnpm](#pnpm) in the same Node.
 
 ```
 curl -fsSL https://raw.githubusercontent.com/whatDeepak/behaviordiff/v0.3.0/install.sh | BEHAVIORDIFF_VERSION=v0.3.0 sh
@@ -39,7 +39,7 @@ The script installs to `~/.local/bin` and checks the download against the releas
 
 ## Run it with Docker
 
-For Windows. **Works on Docker Desktop for Windows (x86_64) only:** on Docker on an Ubuntu 24.04 machine the sandbox did not start, and macOS has not been tried. On Linux, use the binary above. It needs no Node on your machine.
+For Windows. **npm projects only. Works on Docker Desktop for Windows (x86_64) only:** on Docker on an Ubuntu 24.04 machine the sandbox did not start, and macOS has not been tried. On Linux, use the binary above. It needs no Node on your machine.
 
 In PowerShell, from your project's folder (a git repository). The first line downloads the system-call filter the container needs:
 
@@ -57,12 +57,24 @@ The report is printed; redirect it to keep it. The project is mounted read-only,
 
 Tests that need a compiler, Python, a browser or a service will not run in the image, and git worktrees are refused. To build the image yourself: `docker build -t behaviordiff .` in a clone of this repository.
 
+## pnpm
+
+On `main`; the next release, v0.4.0, includes it. `check` compares two `pnpm-lock.yaml` files the same way, at the root of a workspace too. It needs pnpm 10.34 or later, or 12.31 or later, installed into the same Node (`npm install -g pnpm@12`) or in the `--tool-root`. `doctor` says which it found.
+
+The run's copy of the project loses every `.npmrc`, and keeps only the settings in `pnpm-workspace.yaml` and `package.json` that shape the dependency tree. A project that needs another setting fails loudly.
+
+- pnpm 11 is refused.
+- Every lockfile entry must be a registry package with an integrity hash, or a local file or folder: `github:` and URL dependencies, private registries and pinned Node runtimes are refused.
+- On pnpm 10, a dependency's failing install script makes the result inconclusive, and the scripts after it may not run.
+- The base's patch files are not restored.
+- A project with lockfiles of both npm and pnpm is refused unless `--head` (the action's `head-lockfile`) names one. So is a base commit that holds the other one, since the package manager may have changed.
+
 ## In CI (GitHub Action)
 
 ```yaml
 on:
   pull_request:
-    paths: [package-lock.json, npm-shrinkwrap.json]
+    paths: [package-lock.json, npm-shrinkwrap.json, pnpm-lock.yaml]
 permissions:
   contents: read
   pull-requests: write
@@ -77,7 +89,7 @@ jobs:
       - uses: whatDeepak/behaviordiff@v0.3.0
 ```
 
-It reads the old lockfile and `package.json` from the base commit, runs the pull request's scripts and tests against both sets of dependencies, writes the report to the job summary and one pull request comment, and fails the job when behavior was added or the result is inconclusive. One case only warns by default: the result is inconclusive solely because neither the tests nor loading reached any new or changed package, which happens with development-only updates. So such a change does not block the pull request. Set `fail-on-not-exercised: "true"` to block it. A package that was only loaded counts as reached, so this setting does not require the tests to use it. Neither setting checks each package: if even one changed package is reached, the others are only listed in the report. Changed packages are also loaded (`load: "false"` turns that off), and `strict: "true"` is `--strict`. Dependencies' install scripts such as `postinstall` run in the sandbox before the tests, traced and offline, so a script that needs a download fails. That makes the result inconclusive, except when neither the script's package nor any code it opened changed and it failed the same way on both sides: then it is only a warning, and what the script does after failing is not seen. `install-scripts: "false"` (`--no-install-scripts`) leaves them out. The run waits for processes a script leaves behind. What scripts did is compared separately from what the tests did and marked `(install script)` in the report; running a script does not count as opening the package. A script that finds the fake `.npmrc` through `npm_config_userconfig` is not seen. A script that changes `package.json` or `.npmrc` makes the result inconclusive; other files it rewrites, such as test files, are not checked. Inputs: `project`, `subdir`, `test-command`, `runs`, `jobs`, `comment`, `fail-on-findings` and others in `action.yml`. `.github/workflows/demo.yml` runs it on a fixture.
+It reads the old lockfile and `package.json` from the base commit, runs the pull request's scripts and tests against both sets of dependencies, writes the report to the job summary and one pull request comment, and fails the job when behavior was added or the result is inconclusive. One case only warns by default: the result is inconclusive solely because neither the tests nor loading reached any new or changed package, which happens with development-only updates. So such a change does not block the pull request. Set `fail-on-not-exercised: "true"` to block it. A package that was only loaded counts as reached, so this setting does not require the tests to use it. Neither setting checks each package: if even one changed package is reached, the others are only listed in the report. Changed packages are also loaded (`load: "false"` turns that off), and `strict: "true"` is `--strict`. Dependencies' install scripts such as `postinstall` run in the sandbox before the tests, traced and offline, so a script that needs a download fails. That makes the result inconclusive, except when neither the script's package nor any code it opened changed and it failed the same way on both sides: then it is only a warning, and what the script does after failing is not seen. `install-scripts: "false"` (`--no-install-scripts`) leaves them out. The run waits for processes a script leaves behind. What scripts did is compared separately from what the tests did and marked `(install script)` in the report; running a script does not count as opening the package. A script that finds the fake `.npmrc` through `npm_config_userconfig` is not seen. A script that changes `package.json` or `.npmrc` makes the result inconclusive; other files it rewrites, such as test files, are not checked. For a pnpm project (from `v0.4.0`; until then use `@main`) the action installs pnpm itself, 10 if `package.json` names a pnpm 10 and 12 otherwise, or what `pnpm-version` says, and the test command is `pnpm test`. Inputs: `project`, `subdir`, `test-command`, `pnpm-version`, `runs`, `jobs`, `comment`, `fail-on-findings` and others in `action.yml`. `.github/workflows/demo.yml` runs it on a fixture.
 
 - Projects with an `npm-shrinkwrap.json` are refused.
 - Use `pull_request`, never `pull_request_target`. Pull requests from forks get a read-only token, so only the job summary has the report.
@@ -109,7 +121,7 @@ Measured at v0.1.0 on one machine (WSL2), and not re-run since, except the fixtu
 - **A hostile package can evade it:** by detecting the sandbox or the loader, waiting for a date or a host name, or printing test counts of its own so that failing tests look the same on both sides (`--strict`, `--no-load`).
 - **Ignored by design:** writes under the workspace, `/tmp`, `/dev`, `/proc`, `/sys` and `~/.npm`; plain file reads are not traced, only opens. Versions in process arguments are not compared.
 - **The sandbox is `bwrap`,** which limits what a test run can reach but is not a virtual machine.
-- **x86_64 and npm only,** on Linux or in [Docker](#run-it-with-docker). npm workspaces work from the workspace root; no pnpm, Yarn or private registries yet ([roadmap](docs/roadmap.md)).
+- **x86_64, npm and [pnpm](#pnpm) only,** on Linux, or npm in [Docker](#run-it-with-docker). Workspaces work from the workspace root; no Yarn or private registries yet ([roadmap](docs/roadmap.md)).
 - **"Opened" is not "executed".** A linter that only reads a changed package counts.
 - The details of what the trace can miss are under [What it can't promise](#what-it-cant-promise).
 
@@ -118,7 +130,7 @@ Measured at v0.1.0 on one machine (WSL2), and not re-run since, except the fixtu
 1. **Prefetch** (network on): `npm ci --ignore-scripts` inside bubblewrap, with a clean environment and its own HOME and cache. No package code runs.
 2. **Test** (network off): first the install scripts the prefetch skipped (`npm rebuild`), traced, then the project's test command runs inside bubblewrap with `--unshare-net`, an empty root with only `/usr`, `/etc`, the toolchain and the workspace mounted, and a fake HOME holding randomly generated canary credentials. `strace -f` wraps the whole sandbox from outside, so package code cannot touch the trace.
 3. **Load** (network off): every new or changed package is then loaded through `require` and `import`, and its commands run with `--help`, in a second traced sandbox run. This reaches packages the tests never open. What loading did is compared separately and marked `(on load)`.
-4. **Normalize** the traces into facts: `process_exec`, `net_connect`, `dns_query`, `file_read_sensitive`, `file_write_outside_workspace`, `persistence_write`. Temp names, timestamps, canary tokens, long hex or numbers, semver strings and the order of `--conditions` are normalized away.
+4. **Normalize** the traces into facts: `process_exec`, `net_connect`, `dns_query`, `file_read_sensitive`, `file_write_outside_workspace`, `persistence_write`. Temp names, timestamps, canary tokens, long hex or numbers, semver strings, pnpm's package folder names and the order of `--conditions` are normalized away.
 5. **Flag rule:** a fact is reported only if it is in **every** new run and in **no** old run. Facts present in some old runs are "unstable", not reported. A run that times out makes the comparison inconclusive. So do failing tests, unless every run on both sides fails with the same exit code and test counts and still opens the same project files; then they are compared and the report says so.
 
 No LLM calls, no telemetry.
@@ -130,7 +142,7 @@ behaviordiff doctor
 behaviordiff check --base-ref main
 ```
 
-`doctor` says what this machine is missing, with a fix for each, and changes nothing. `check --base-ref` reads the old `package-lock.json` and `package.json` from that commit or branch (not from where your branch forked) and compares them with the ones in the current directory. It prints a markdown report, usable as a PR comment:
+`doctor` says what this machine is missing, with a fix for each, and changes nothing. `check --base-ref` reads the old lockfile (`package-lock.json` or `pnpm-lock.yaml`) and `package.json` from that commit or branch (not from where your branch forked) and compares them with the ones in the current directory. It prints a markdown report, usable as a PR comment:
 
 ```
 behaviordiff check (--base-ref REF | --base OLD_LOCKFILE) [--head NEW_LOCKFILE] [--project DIR] [--subdir D] \
@@ -141,7 +153,7 @@ behaviordiff check (--base-ref REF | --base OLD_LOCKFILE) [--head NEW_LOCKFILE] 
 
 `node` and `npm` are the ones on `PATH`. Of an install outside `/usr`, only its `bin`, `lib` and `include` are mounted (not `etc`, where a global `npmrc` may hold tokens), and an install whose folders would show your home directory or `~/.local` is refused. Programs on `PATH` inside a `node_modules` folder are never used. `--base-ref` needs a repository with a `.git` folder, so worktrees of a bare repository and `--separate-git-dir` checkouts are refused. A submodule under `--project` cannot supply the base commit, but if you run the command inside a submodule, its history is the one read.
 
-Exit codes: `0` nothing added, `1` something added, `2` usage or setup error, `3` inconclusive (an install script or test run failed or timed out, its trace left open which process started which or where a relative path was, neither the tests nor loading reached any new or changed package, or a lockfile is not version 2 or 3). The report says how many changed packages the tests opened and how many were only loaded; one is enough for a clean result, so read its list of the others. A `package.json` next to a lockfile is used with it, otherwise the project's own, so keep each lockfile beside the manifest it belongs to. Traces and `report.json` go to `--out` (a new temp directory by default), which must be outside the project and be new or empty. No symlink may appear in the `--project`, `--base`, `--head` or `--out` paths. In an npm workspace, run from the root: every member's `package.json` is read with the lockfile (from `--base-ref`, or from the folders beside `--base`), and `--subdir` cannot point at a member. The test command is the root's `npm test`; pass another after `--`, such as `-- npm test --workspaces`.
+Exit codes: `0` nothing added, `1` something added, `2` usage or setup error, `3` inconclusive (an install script or test run failed or timed out, its trace left open which process started which or where a relative path was, neither the tests nor loading reached any new or changed package, or a lockfile cannot be read for certain, such as an npm one that is not version 2 or 3). The report says how many changed packages the tests opened and how many were only loaded; one is enough for a clean result, so read its list of the others. A `package.json` next to a lockfile is used with it, otherwise the project's own, so keep each lockfile beside the manifest it belongs to. Traces and `report.json` go to `--out` (a new temp directory by default), which must be outside the project and be new or empty. No symlink may appear in the `--project`, `--base`, `--head` or `--out` paths. In an npm workspace, run from the root: every member's `package.json` is read with the lockfile (from `--base-ref`, or from the folders beside `--base`), and `--subdir` cannot point at a member. The test command is the root's `npm test`; pass another after `--`, such as `-- npm test --workspaces`.
 
 During the test run, `io_uring` is unavailable (work done through it would not be traced), no new user namespace can be created (a mount could rename the fake home), and a child that asks not to be traced is refused. Test suites that need any of these, such as a browser with its own sandbox, may fail.
 
