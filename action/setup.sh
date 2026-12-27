@@ -25,6 +25,10 @@ bwrap --unshare-user --unshare-net --ro-bind / / true
 # script fetches the platform binary from the npm registry.
 # Run from outside the checkout, so that no project .npmrc applies.
 cd "$RUNNER_TEMP"
+# A later npm runs only the install scripts allowed here. node's fetches its binary; pnpm 12's, which
+# run.sh installs into the same folder, puts its native binary in place of a placeholder.
+mkdir -p "$RUNNER_TEMP/bd-tool"
+echo '{"allowScripts":{"node":true,"pnpm":true}}' >"$RUNNER_TEMP/bd-tool/package.json"
 npm install --prefix "$RUNNER_TEMP/bd-tool" --no-audit --no-fund node@24 npm@11 >/dev/null
 
 cd "$GITHUB_ACTION_PATH"
