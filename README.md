@@ -2,7 +2,7 @@
 
 **See what a dependency update actually does.** behaviordiff runs your project's own tests under the old lockfile and the new one, in an offline sandbox, and reports only the behaviors the update **added**: processes started, hosts looked up or connected to, secrets read, files written outside the project.
 
-**Preview (v0.3).** It helps a person review an update. It is not a malware detector: a clean result means "nothing new was seen", not "safe". Linux (or [Docker Desktop](#run-it-with-docker) on Windows), npm and [pnpm](#pnpm). pnpm is on `main` and not in a release yet. Read [Limits](#limits) first.
+**Preview (v0.4).** It helps a person review an update. It is not a malware detector: a clean result means "nothing new was seen", not "safe". Linux (or [Docker Desktop](#run-it-with-docker) on Windows), npm and [pnpm](#pnpm). Read [Limits](#limits) first.
 
 ## Demo
 
@@ -30,12 +30,12 @@ After under a minute (the report, shortened), with exit code 1:
 Needs x86_64 Linux (or WSL2), `bwrap` 0.8 or later, `strace`, git, and Node with npm 11.10 or later. A pnpm project also needs [pnpm](#pnpm) in the same Node.
 
 ```
-curl -fsSL https://raw.githubusercontent.com/whatDeepak/behaviordiff/v0.3.0/install.sh | BEHAVIORDIFF_VERSION=v0.3.0 sh
+curl -fsSL https://raw.githubusercontent.com/whatDeepak/behaviordiff/v0.4.0/install.sh | BEHAVIORDIFF_VERSION=v0.4.0 sh
 behaviordiff doctor          # says what this machine is missing, and changes nothing
 behaviordiff check --base-ref main
 ```
 
-The script installs to `~/.local/bin` and checks the download against the release's checksum, which finds a broken download, not a tampered release. To build it yourself instead (Go 1.22): `go install github.com/whatDeepak/behaviordiff/cmd/behaviordiff@v0.3.0`.
+The script installs to `~/.local/bin` and checks the download against the release's checksum, which finds a broken download, not a tampered release. To build it yourself instead (Go 1.22): `go install github.com/whatDeepak/behaviordiff/cmd/behaviordiff@v0.4.0`.
 
 ## Run it with Docker
 
@@ -44,8 +44,8 @@ For Windows. **npm projects only. Works on Docker Desktop for Windows (x86_64) o
 In PowerShell, from your project's folder (a git repository). The first line downloads the system-call filter the container needs:
 
 ```powershell
-Invoke-WebRequest https://raw.githubusercontent.com/whatDeepak/behaviordiff/v0.3.0/docker/seccomp.json -OutFile $env:TEMP\behaviordiff-seccomp.json
-docker run --rm --security-opt seccomp=$env:TEMP\behaviordiff-seccomp.json --security-opt systempaths=unconfined -v "${PWD}:/work/project:ro" ghcr.io/whatdeepak/behaviordiff:v0.3.0 check --base-ref main
+Invoke-WebRequest https://raw.githubusercontent.com/whatDeepak/behaviordiff/v0.4.0/docker/seccomp.json -OutFile $env:TEMP\behaviordiff-seccomp.json
+docker run --rm --security-opt seccomp=$env:TEMP\behaviordiff-seccomp.json --security-opt systempaths=unconfined -v "${PWD}:/work/project:ro" ghcr.io/whatdeepak/behaviordiff:v0.4.0 check --base-ref main
 ```
 
 The report is printed; redirect it to keep it. The project is mounted read-only, and the runs stay inside the container, which is removed afterwards. Put a different test command after `--`. It takes about as long as ten runs of your tests plus two downloads of the dependencies; koa, with 565 tests, took 12 minutes.
@@ -59,7 +59,7 @@ Tests that need a compiler, Python, a browser or a service will not run in the i
 
 ## pnpm
 
-On `main`; the next release, v0.4.0, includes it. `check` compares two `pnpm-lock.yaml` files the same way, at the root of a workspace too. It needs pnpm 10.34 or later, or 12.31 or later, installed into the same Node (`npm install -g pnpm@12`) or in the `--tool-root`. `doctor` says which it found.
+`check` compares two `pnpm-lock.yaml` files the same way, at the root of a workspace too. It needs pnpm 10.34 or later, or 12.31 or later, installed into the same Node (`npm install -g pnpm@12`) or in the `--tool-root`. `doctor` says which it found.
 
 The run's copy of the project loses every `.npmrc`, and keeps only the settings in `pnpm-workspace.yaml` and `package.json` that shape the dependency tree. A project that needs another setting fails loudly.
 
@@ -86,10 +86,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: whatDeepak/behaviordiff@v0.3.0
+      - uses: whatDeepak/behaviordiff@v0.4.0
 ```
 
-It reads the old lockfile and `package.json` from the base commit, runs the pull request's scripts and tests against both sets of dependencies, writes the report to the job summary and one pull request comment, and fails the job when behavior was added or the result is inconclusive. One case only warns by default: the result is inconclusive solely because neither the tests nor loading reached any new or changed package, which happens with development-only updates. So such a change does not block the pull request. Set `fail-on-not-exercised: "true"` to block it. A package that was only loaded counts as reached, so this setting does not require the tests to use it. Neither setting checks each package: if even one changed package is reached, the others are only listed in the report. Changed packages are also loaded (`load: "false"` turns that off), and `strict: "true"` is `--strict`. Dependencies' install scripts such as `postinstall` run in the sandbox before the tests, traced and offline, so a script that needs a download fails. That makes the result inconclusive, except when neither the script's package nor any code it opened changed and it failed the same way on both sides: then it is only a warning, and what the script does after failing is not seen. `install-scripts: "false"` (`--no-install-scripts`) leaves them out. The run waits for processes a script leaves behind. What scripts did is compared separately from what the tests did and marked `(install script)` in the report; running a script does not count as opening the package. A script that finds the fake `.npmrc` through `npm_config_userconfig` is not seen. A script that changes `package.json` or `.npmrc` makes the result inconclusive; other files it rewrites, such as test files, are not checked. For a pnpm project (from `v0.4.0`; until then use `@main`) the action installs pnpm itself, 10 if `package.json` names a pnpm 10 and 12 otherwise, or what `pnpm-version` says, and the test command is `pnpm test`. Inputs: `project`, `subdir`, `test-command`, `pnpm-version`, `runs`, `jobs`, `comment`, `fail-on-findings` and others in `action.yml`. `.github/workflows/demo.yml` runs it on a fixture.
+It reads the old lockfile and `package.json` from the base commit, runs the pull request's scripts and tests against both sets of dependencies, writes the report to the job summary and one pull request comment, and fails the job when behavior was added or the result is inconclusive. One case only warns by default: the result is inconclusive solely because neither the tests nor loading reached any new or changed package, which happens with development-only updates. So such a change does not block the pull request. Set `fail-on-not-exercised: "true"` to block it. A package that was only loaded counts as reached, so this setting does not require the tests to use it. Neither setting checks each package: if even one changed package is reached, the others are only listed in the report. Changed packages are also loaded (`load: "false"` turns that off), and `strict: "true"` is `--strict`. Dependencies' install scripts such as `postinstall` run in the sandbox before the tests, traced and offline, so a script that needs a download fails. That makes the result inconclusive, except when neither the script's package nor any code it opened changed and it failed the same way on both sides: then it is only a warning, and what the script does after failing is not seen. `install-scripts: "false"` (`--no-install-scripts`) leaves them out. The run waits for processes a script leaves behind. What scripts did is compared separately from what the tests did and marked `(install script)` in the report; running a script does not count as opening the package. A script that finds the fake `.npmrc` through `npm_config_userconfig` is not seen. A script that changes `package.json` or `.npmrc` makes the result inconclusive; other files it rewrites, such as test files, are not checked. For a pnpm project the action installs pnpm itself, 10 if `package.json` names a pnpm 10 and 12 otherwise, or what `pnpm-version` says, and the test command is `pnpm test`. Inputs: `project`, `subdir`, `test-command`, `pnpm-version`, `runs`, `jobs`, `comment`, `fail-on-findings` and others in `action.yml`. `.github/workflows/demo.yml` runs it on a fixture.
 
 - Projects with an `npm-shrinkwrap.json` are refused.
 - Use `pull_request`, never `pull_request_target`. Pull requests from forks get a read-only token, so only the job summary has the report.
@@ -98,9 +98,9 @@ It reads the old lockfile and `package.json` from the base commit, runs the pull
 
 ## Measured
 
-Current status, results and what comes next are in the release notes: [v0.3.0](docs/releases/v0.3.0.md).
+Current status, results and what comes next are in the release notes: [v0.4.0](docs/releases/v0.4.0.md).
 
-Measured at v0.1.0 on one machine (WSL2), and not re-run since, except the fixtures ([v0.1.1](docs/releases/v0.1.1.md)). The marks were written down before measuring; how, and every miss, is in [docs/measurements.md](docs/measurements.md).
+Measured at v0.1.0 on one machine (WSL2), and the full table has not been re-run since; later partial runs are in the release notes. The marks were written down before measuring; how, and every miss, is in [docs/measurements.md](docs/measurements.md).
 
 | What | Result | Mark |
 | --- | --- | --- |
@@ -126,6 +126,8 @@ Measured at v0.1.0 on one machine (WSL2), and not re-run since, except the fixtu
 - The details of what the trace can miss are under [What it can't promise](#what-it-cant-promise).
 
 ## How it works
+
+The commands below are npm's; a pnpm project uses pnpm's.
 
 1. **Prefetch** (network on): `npm ci --ignore-scripts` inside bubblewrap, with a clean environment and its own HOME and cache. No package code runs.
 2. **Test** (network off): first the install scripts the prefetch skipped (`npm rebuild`), traced, then the project's test command runs inside bubblewrap with `--unshare-net`, an empty root with only `/usr`, `/etc`, the toolchain and the workspace mounted, and a fake HOME holding randomly generated canary credentials. `strace -f` wraps the whole sandbox from outside, so package code cannot touch the trace.

@@ -167,3 +167,9 @@
   said "pnpm must already be on the runner": that pnpm sits in the home folder, under `node_modules`,
   which the sandbox cannot see and the action's scripts ignore.
 - `doctor` reports pnpm. README, roadmap and `docs/releases/v0.4.0.md`. Not tagged; README pins stay at v0.3.0.
+
+## v0.4.0 prepared (2026-12-28)
+
+- README pins and release notes. Not tagged.
+- Docker test on the built image (Docker Desktop 27.4.0): 6 of 6 npm fixtures flagged, the same lockfile
+  adds nothing.
