@@ -9,6 +9,9 @@ import (
 // Normalization rules. Each one is justified in docs/decisions.md with the example behind it.
 // v0: tmp names, canary tokens, timestamps, hex runs, long numbers.
 // v1 (Day 7 iteration): semver strings and the order of --conditions in exec argv.
+// pnpmName matches part of a pnpm folder name.
+const pnpmName = "[^/\\s\"':;|&$`()<>]+"
+
 var (
 	reTmp    = regexp.MustCompile(`/tmp/[^/\s"']+`)
 	reCanary = regexp.MustCompile(`CANARY-[0-9a-f]{24}`)
@@ -16,6 +19,9 @@ var (
 	reNpmLog = regexp.MustCompile(`\d{4}-\d{2}-\d{2}T[\d_.:-]+Z?`)
 	reNum    = regexp.MustCompile(`\b\d{4,}\b`)
 	reVer    = regexp.MustCompile(`\b\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?\b`)
+	// The folder pnpm installs one package in, named name@version: no shell syntax, so that code
+	// written in its place stays visible. The package's own path follows it.
+	rePnpm = regexp.MustCompile("(/\\.pnpm/)" + pnpmName + "@" + pnpmName + "(/node_modules)([/:;\\s\"']|$)")
 )
 
 // Norm applies the string rules to one argument or path.
@@ -31,7 +37,7 @@ func Norm(s string) string {
 const condMark = "\x00conditions"
 
 // NormArgs normalizes the argv of an exec fact (argv[1:]). On top of Norm it replaces semver
-// strings with <ver> and sorts repeated --conditions flags, which Node tools emit in varying order.
+// strings with <ver>, hides the names of pnpm's package folders and sorts repeated --conditions flags, which Node tools emit in varying order.
 func NormArgs(args []string) []string {
 	var out, conds []string
 	for i := 0; i < len(args); i++ {
@@ -49,6 +55,7 @@ func NormArgs(args []string) []string {
 				out = append(out, condMark)
 			}
 		default:
+			a = rePnpm.ReplaceAllString(a, "${1}<folder>${2}${3}")
 			out = append(out, Norm(reVer.ReplaceAllString(a, "<ver>")))
 		}
 	}
