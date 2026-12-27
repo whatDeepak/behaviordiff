@@ -143,3 +143,14 @@
 - pnpm 10 does not use the script wrapper for dependencies' scripts: a failing one fails the rebuild, and later scripts may not run.
 - New dependency `go.yaml.in/yaml/v3`.
 - Planted-settings tests pass on 10.34.10 and 12.31.0.
+
+## v0.4 PR 2: `check` compares two pnpm lockfiles (2026-12-27)
+
+- `check` picks pnpm or npm by lockfile name, including workspaces and `--base-ref`.
+- Fixtures as pnpm projects: 6/6 flagged on 10.34.10 and 12.31.0. Attack fixtures: 5/10, the same five as npm.
+- Harmless updates converted to pnpm: 15 of 20 (`pnpm import` fails on b06-b10). Nothing added on any run.
+  With `shamefullyHoist`, 5 answer and 10 are inconclusive on 10; 6 and 9 on 12. npm on the same 15: 10 and 5.
+- Some failures come from the conversion: b19 and b20 run `prettier` over the pnpm files.
+- Not repeated on the final code: the attack fixtures and the harmless updates. The changed-package
+  lists were recomputed from the kept lockfiles: only b15 differs (12 to 14, both real moves).
+- Limits: the base's patch files are not restored; a failed script that depends on `.bin` names stays inconclusive.

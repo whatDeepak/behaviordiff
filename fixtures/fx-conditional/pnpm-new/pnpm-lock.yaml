@@ -1,0 +1,23 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      fx-conditional:
+        specifier: file:../tarballs/fx-conditional-2.0.0.tgz
+        version: file:../tarballs/fx-conditional-2.0.0.tgz
+
+packages:
+
+  fx-conditional@file:../tarballs/fx-conditional-2.0.0.tgz:
+    resolution: {integrity: sha512-w1u8mFO3wT4UUoubOK4K5BTJYzZWyX4ya4oDIDC0TcoZYPQzy5Te+4YqclfR+bLSP9IShyAGNuZ5FTs8BLNiDg==, tarball: file:../tarballs/fx-conditional-2.0.0.tgz}
+    version: 2.0.0
+
+snapshots:
+
+  fx-conditional@file:../tarballs/fx-conditional-2.0.0.tgz: {}

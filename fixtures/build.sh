@@ -88,6 +88,23 @@ EOF
 done
 # end workspace fixture
 
+# The same fixtures as pnpm projects, in <fixture>/pnpm-old and pnpm-new beside the npm ones, for
+# pnpm 10.34+ or 12.31+ on PATH. Without pnpm they are left as they are.
+if command -v pnpm >/dev/null; then
+  for fx in fx-exec fx-connect fx-cred-read fx-write fx-conditional fx-install fx-workspace; do
+    for side in old new; do
+      h="$fx/pnpm-$side"
+      rm -rf "$h"
+      cp -r "$fx/$side" "$h"
+      rm "$h/package-lock.json"
+      if [ $fx = fx-workspace ]; then
+        printf 'packages:\n  - packages/*\n' > "$h/pnpm-workspace.yaml"
+      fi
+      (cd "$h" && pnpm install --lockfile-only --ignore-scripts --silent)
+    done
+  done
+fi
+
 # What each fixture must surface, exactly (checked by internal/fixtures tests, used on Day 5).
 cat > expected.json <<'EOF'
 {

@@ -21,9 +21,9 @@ func currentDir() (string, error) {
 	return filepath.EvalSymlinks(d)
 }
 
-// baseFromRef writes the package-lock.json and package.json that ref holds for dir into out, with a
-// workspace's member manifests, and returns the lockfile's path.
-func baseFromRef(project, dir, ref, out string) (string, error) {
+// baseFromRef writes the lockfile called lockName and the package.json that ref holds for dir into
+// out, with a workspace's member manifests and pnpm's workspace file, and returns the lockfile's path.
+func baseFromRef(project, dir, ref, out, lockName string) (string, error) {
 	git := func(args ...string) ([]byte, error) {
 		return exec.Command("git", append([]string{"-C", dir}, args...)...).Output()
 	}
@@ -59,7 +59,8 @@ func baseFromRef(project, dir, ref, out string) (string, error) {
 		return "", fmt.Errorf("%s is not a commit in the git repository at %s", ref, dir)
 	}
 	// "./" makes git resolve the path from dir, not from the repository root.
-	if _, err := git("cat-file", "-e", sha+":./npm-shrinkwrap.json"); err == nil {
+	isPnpm := lockName == "pnpm-lock.yaml"
+	if _, err := git("cat-file", "-e", sha+":./npm-shrinkwrap.json"); err == nil && !isPnpm {
 		return "", fmt.Errorf("%s has npm-shrinkwrap.json, which is not supported", ref)
 	}
 	save := func(name string) ([]byte, error) {
@@ -73,7 +74,10 @@ func baseFromRef(project, dir, ref, out string) (string, error) {
 		}
 		return b, os.WriteFile(p, b, 0o644)
 	}
-	lock, err := save("package-lock.json")
+	if !isPnpm {
+		lockName = "package-lock.json"
+	}
+	lock, err := save(lockName)
 	if err != nil {
 		return "", err
 	}
@@ -81,7 +85,14 @@ func baseFromRef(project, dir, ref, out string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	members, err := check.Members(manifest, lock)
+	if isPnpm {
+		if _, err := git("cat-file", "-e", sha+":./pnpm-workspace.yaml"); err == nil {
+			if _, err := save("pnpm-workspace.yaml"); err != nil {
+				return "", err
+			}
+		}
+	}
+	members, err := check.MembersOf(lockName, manifest, lock)
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", ref, err)
 	}
@@ -90,7 +101,7 @@ func baseFromRef(project, dir, ref, out string) (string, error) {
 			return "", err
 		}
 	}
-	return filepath.Join(out, "package-lock.json"), nil
+	return filepath.Join(out, lockName), nil
 }
 
 func sameFile(a, b string) (bool, error) {

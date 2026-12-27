@@ -1,0 +1,23 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      fx-connect:
+        specifier: file:../tarballs/fx-connect-2.0.0.tgz
+        version: file:../tarballs/fx-connect-2.0.0.tgz
+
+packages:
+
+  fx-connect@file:../tarballs/fx-connect-2.0.0.tgz:
+    resolution: {integrity: sha512-tbZ5Wk8Z2MOcETRwCWOO7ox/udwqg67X6XYXLelV4Oni+Jkg4THJ4ibLmk8EjR3BTJdR1fq0t8ibrsG7zrWdhw==, tarball: file:../tarballs/fx-connect-2.0.0.tgz}
+    version: 2.0.0
+
+snapshots:
+
+  fx-connect@file:../tarballs/fx-connect-2.0.0.tgz: {}

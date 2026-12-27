@@ -224,12 +224,17 @@ func overlay(subdir, lockfile string) (files map[string]string, packageJSON stri
 		return nil, "", fmt.Errorf("lockfile %s is not a regular file", lockfile)
 	}
 	name := "package-lock.json"
-	if filepath.Base(abs) == "npm-shrinkwrap.json" {
-		name = "npm-shrinkwrap.json"
+	if base := filepath.Base(abs); base == "npm-shrinkwrap.json" || isPnpm(abs) {
+		name = base
 	}
 	files = map[string]string{filepath.Join(subdir, name): abs}
-	if name == "package-lock.json" {
+	switch name {
+	case "package-lock.json":
 		// npm prefers a shrinkwrap over the lockfile, which would make both sides identical.
+		files[filepath.Join(subdir, "npm-shrinkwrap.json")] = ""
+	case "pnpm-lock.yaml":
+		// An npm lockfile would have npm installing instead.
+		files[filepath.Join(subdir, "package-lock.json")] = ""
 		files[filepath.Join(subdir, "npm-shrinkwrap.json")] = ""
 	}
 	pj := filepath.Join(filepath.Dir(abs), "package.json")
@@ -239,13 +244,25 @@ func overlay(subdir, lockfile string) (files map[string]string, packageJSON stri
 		}
 		files[filepath.Join(subdir, "package.json")] = pj
 		packageJSON = pj
+		if name == "pnpm-lock.yaml" {
+			// Catalogs and overrides live here, so each side has its own, or none.
+			ws := filepath.Join(filepath.Dir(abs), "pnpm-workspace.yaml")
+			switch st, err := os.Lstat(ws); {
+			case errors.Is(err, os.ErrNotExist):
+				files[filepath.Join(subdir, "pnpm-workspace.yaml")] = ""
+			case err != nil || !st.Mode().IsRegular():
+				return nil, "", fmt.Errorf("%s is not a regular file (symlinks are refused)", ws)
+			default:
+				files[filepath.Join(subdir, "pnpm-workspace.yaml")] = ws
+			}
+		}
 	}
 	return files, packageJSON, nil
 }
 
 // The package.json fields that decide what npm installs.
 var dependencyFields = []string{"dependencies", "devDependencies", "optionalDependencies", "peerDependencies",
-	"peerDependenciesMeta", "bundleDependencies", "bundledDependencies", "overrides", "workspaces"}
+	"peerDependenciesMeta", "bundleDependencies", "bundledDependencies", "overrides", "workspaces", "pnpm"}
 
 // baseManifest returns the package.json for the old side: the head's, so that both sides run the same
 // scripts and config, with the dependencies of the base. The head file is edited in place rather than
@@ -395,6 +412,9 @@ func checkTree(project, subdir string, files map[string]string) error {
 			return fmt.Errorf("no package.json in --subdir %q or next to the lockfile: npm would ignore the lockfile", subdir)
 		}
 	}
+	if _, ok := files[filepath.Join(subdir, "pnpm-lock.yaml")]; ok {
+		return nil // the runner refuses a pnpm workspace above the folder
+	}
 	for d := filepath.Clean(subdir); d != "."; {
 		d = filepath.Dir(d)
 		p := filepath.Join(project, d, "package.json")
@@ -453,6 +473,9 @@ func Run(ctx context.Context, o Options) (Report, error) {
 		name  string
 		files map[string]string
 	}{{name: "old"}, {name: "new"}}
+	if isPnpm(o.Base) != isPnpm(o.Head) {
+		return rep, errors.New("one lockfile is pnpm's and the other npm's: a change of package manager cannot be compared")
+	}
 	for _, p := range []string{o.Runner.ProjectRoot, o.Base, o.Head} {
 		if err := NoSymlinks(p); err != nil {
 			return rep, err
