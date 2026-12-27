@@ -1,0 +1,23 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      fx-cred-read:
+        specifier: file:../tarballs/fx-cred-read-2.0.0.tgz
+        version: file:../tarballs/fx-cred-read-2.0.0.tgz
+
+packages:
+
+  fx-cred-read@file:../tarballs/fx-cred-read-2.0.0.tgz:
+    resolution: {integrity: sha512-z+mtwT6JKVKvPCuczbm7lrzrEkZUU2ZmEi30FUFadQyWRbSJccIe2BOP/EtfITzNiNfTdPRFuX1DNSkssIe/ew==, tarball: file:../tarballs/fx-cred-read-2.0.0.tgz}
+    version: 2.0.0
+
+snapshots:
+
+  fx-cred-read@file:../tarballs/fx-cred-read-2.0.0.tgz: {}

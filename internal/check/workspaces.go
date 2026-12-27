@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/whatDeepak/behaviordiff/internal/pnpm"
 )
 
 // Members returns a workspace's member folders, relative to the lockfile: the packages it lists
@@ -39,6 +41,14 @@ func Members(packageJSON, lockfile []byte) ([]string, error) {
 	}
 	slices.Sort(out)
 	return out, nil
+}
+
+// MembersOf returns the members named by a lockfile of either kind.
+func MembersOf(lockfile string, packageJSON, data []byte) ([]string, error) {
+	if isPnpm(lockfile) {
+		return pnpm.Members(data)
+	}
+	return Members(packageJSON, data)
 }
 
 // withoutBOM drops a byte order mark, which npm accepts and encoding/json does not.
@@ -87,10 +97,16 @@ func workspaceOverlay(o Options, files [2]map[string]string, packageJSON [2]stri
 		if err != nil {
 			return nil, err
 		}
-		if members[i], err = Members(manifest, b); err != nil {
+		if members[i], err = MembersOf(lock, manifest, b); err != nil {
 			return nil, err
 		}
-		if i == 0 {
+		if i == 0 && isPnpm(lock) {
+			// The root is listed too, so that a base without members still counts as read.
+			baseListed["."] = nil
+			for _, m := range members[0] {
+				baseListed[m] = nil
+			}
+		} else if i == 0 {
 			var top map[string]json.RawMessage
 			if json.Unmarshal(b, &top) == nil {
 				_ = json.Unmarshal(top["packages"], &baseListed)

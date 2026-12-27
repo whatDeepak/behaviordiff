@@ -75,6 +75,7 @@ type lockfile struct {
 	Version   string                    `yaml:"lockfileVersion"`
 	Importers map[string]yaml.Node      `yaml:"importers"`
 	Packages  map[string]map[string]any `yaml:"packages"`
+	Snapshots map[string]any            `yaml:"snapshots"`
 }
 
 // encode writes checked documents back out as JSON, which is YAML that every parser reads alike.

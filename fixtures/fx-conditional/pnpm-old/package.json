@@ -1,0 +1,7 @@
+{
+  "name": "fx-conditional-host",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": { "test": "node --test" },
+  "dependencies": { "fx-conditional": "file:../tarballs/fx-conditional-1.0.0.tgz" }
+}

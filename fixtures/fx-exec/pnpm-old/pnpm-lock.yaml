@@ -1,0 +1,23 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      fx-exec:
+        specifier: file:../tarballs/fx-exec-1.0.0.tgz
+        version: file:../tarballs/fx-exec-1.0.0.tgz
+
+packages:
+
+  fx-exec@file:../tarballs/fx-exec-1.0.0.tgz:
+    resolution: {integrity: sha512-4AG3rlW7jfqlIBOQ2TMpxejvNtPS0L5hJ08ElFaRKkP1fZJImDXU9LAdzOcV1hV4BHe/tvCos2yqXT7q119Q7w==, tarball: file:../tarballs/fx-exec-1.0.0.tgz}
+    version: 1.0.0
+
+snapshots:
+
+  fx-exec@file:../tarballs/fx-exec-1.0.0.tgz: {}

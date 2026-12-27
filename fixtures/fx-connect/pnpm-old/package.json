@@ -1,0 +1,7 @@
+{
+  "name": "fx-connect-host",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": { "test": "node --test" },
+  "dependencies": { "fx-connect": "file:../tarballs/fx-connect-1.0.0.tgz" }
+}

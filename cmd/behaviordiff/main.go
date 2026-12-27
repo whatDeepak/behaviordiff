@@ -201,7 +201,7 @@ func runCheck(args []string, out, errw io.Writer) int {
 	fs.BoolVar(&r.KeepWork, "keep-work", false, "keep the per-run project copies and fake homes (large)")
 	fs.StringVar(&o.Base, "base", "", "lockfile before the bump; a package.json next to it is used too")
 	baseRef := fs.String("base-ref", "", "git commit or branch to read the old lockfile and package.json from")
-	fs.StringVar(&o.Head, "head", "", "lockfile after the bump (default: the project's package-lock.json)")
+	fs.StringVar(&o.Head, "head", "", "lockfile after the bump (default: the project's package-lock.json or pnpm-lock.yaml)")
 	fs.StringVar(&o.OutDir, "out", "", "directory for traces and report.json (default: a new temp directory)")
 	fs.IntVar(&o.Runs, "runs", 5, "runs per side")
 	fs.IntVar(&o.Jobs, "jobs", 1, "runs in parallel; can make time-sensitive tests fail")
@@ -232,11 +232,21 @@ func runCheck(args []string, out, errw io.Writer) int {
 	}
 	dir := filepath.Join(r.ProjectRoot, r.Subdir)
 	if o.Head == "" {
+		has := func(name string) bool {
+			_, err := os.Lstat(filepath.Join(dir, name))
+			return err == nil
+		}
+		if has("pnpm-lock.yaml") && (has("package-lock.json") || has("npm-shrinkwrap.json")) {
+			return fail(errors.New("the project has lockfiles of both npm and pnpm: say which one to compare with --head"))
+		}
 		// npm installs from a shrinkwrap when there is one, so comparing package-lock.json would say nothing.
 		if _, err := os.Lstat(filepath.Join(dir, "npm-shrinkwrap.json")); err == nil {
 			return fail(errors.New("the project has npm-shrinkwrap.json, which is not supported"))
 		}
 		o.Head = filepath.Join(dir, "package-lock.json")
+		if has("pnpm-lock.yaml") {
+			o.Head = filepath.Join(dir, "pnpm-lock.yaml")
+		}
 	}
 	if o.OutDir == "" {
 		d, err := os.MkdirTemp("", "behaviordiff-")
@@ -259,7 +269,7 @@ func runCheck(args []string, out, errw io.Writer) int {
 			return fail(err)
 		}
 		defer os.RemoveAll(tmp)
-		base, err := baseFromRef(r.ProjectRoot, dir, *baseRef, tmp)
+		base, err := baseFromRef(r.ProjectRoot, dir, *baseRef, tmp, filepath.Base(o.Head))
 		if err != nil {
 			return fail(err)
 		}

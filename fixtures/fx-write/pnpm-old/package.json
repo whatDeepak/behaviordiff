@@ -1,0 +1,7 @@
+{
+  "name": "fx-write-host",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": { "test": "node --test" },
+  "dependencies": { "fx-write": "file:../tarballs/fx-write-1.0.0.tgz" }
+}

@@ -1,0 +1,23 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      fx-install:
+        specifier: file:../tarballs/fx-install-2.0.0.tgz
+        version: file:../tarballs/fx-install-2.0.0.tgz
+
+packages:
+
+  fx-install@file:../tarballs/fx-install-2.0.0.tgz:
+    resolution: {integrity: sha512-yndFrY2TeYo/IbnYDJWnjyKiFnc7ipBxCGP4II0rfGccnylVkS0B6v4jJ31YA8MYUjvvXLDiwo4AaU0t9ovluA==, tarball: file:../tarballs/fx-install-2.0.0.tgz}
+    version: 2.0.0
+
+snapshots:
+
+  fx-install@file:../tarballs/fx-install-2.0.0.tgz: {}

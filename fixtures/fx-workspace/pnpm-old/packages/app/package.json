@@ -1,0 +1,6 @@
+{
+  "name": "fx-app",
+  "version": "0.0.0",
+  "private": true,
+  "dependencies": { "fx-exec": "file:../../../tarballs/fx-exec-1.0.0.tgz" }
+}

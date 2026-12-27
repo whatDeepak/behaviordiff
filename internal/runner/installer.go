@@ -122,7 +122,7 @@ func pnpmInstaller(ctx context.Context, tools Tools, ws, subdir, home string) (i
 	for _, prefix := range []string{"npm_config_", "pnpm_config_"} {
 		for k, v := range map[string]string{"verify_deps_before_run": "false", "ignore_scripts": "false",
 			"ignore_pnpmfile": "true", "manage_package_manager_versions": "false", "pm_on_fail": "ignore",
-			"trust_lockfile": "true"} {
+			"trust_lockfile": "true", "store_dir": sandbox.CacheDir} {
 			i.env[prefix+k] = v
 		}
 	}

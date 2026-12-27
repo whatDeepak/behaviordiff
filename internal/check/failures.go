@@ -115,11 +115,11 @@ func judgeFailures(failures map[installFailure]*seenFailure, c Coverage, subdir 
 				return !unchangedTool(name, c)
 			}
 			k, _ := owner(rel)
-			return affected(k, differ)
+			return affected(k, differ) || c.same != nil && k != "" && !c.unchanged(k)
 		})
 		switch {
 		// A linked directory is not listed by its own path among the changes, so it is not excused.
-		case c.Unknown || (key != "" && !strings.HasPrefix(key, "node_modules/") && !strings.Contains(key, "/node_modules/")) || affected(key, differ):
+		case c.Unknown || (key != "" && !strings.HasPrefix(key, "node_modules/") && !strings.Contains(key, "/node_modules/")) || affected(key, differ) || c.same != nil && key != "" && !c.unchanged(key):
 			reasons = append(reasons, f.String()+", and what it does after that was not seen")
 		case changedCode:
 			reasons = append(reasons, f.String()+" after opening code that changed, and what it does after that was not seen")
