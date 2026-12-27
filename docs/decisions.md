@@ -179,3 +179,8 @@ used is not seen.
 - The paths come from the pull request, so one that leaves the project or passes through a symlink is refused, and the run's copy is never written through a symlink.
 - Both sides run the head's member scripts with the base's dependencies, as at the root. `--subdir` pointing at a member stays refused.
 - A package nested under a member can have a failing install script excused like any installed package; a member's own cannot.
+
+## 2026-12-28 pnpm folder names in command arguments
+
+- `.pnpm/<name>@<version>_<peers>/node_modules/` becomes `.pnpm/<folder>/node_modules/`. The folder is renamed by any bump of the package or a peer, which flagged unchanged commands: `oxlint` in nanoid, `vitest` in defu. The version rule missed it, as `_` follows the version.
+- The package and file run are still compared. Like the version rule, this hides a swap to another version of the same package.

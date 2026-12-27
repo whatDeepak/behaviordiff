@@ -154,3 +154,9 @@
 - Not repeated on the final code: the attack fixtures and the harmless updates. The changed-package
   lists were recomputed from the kept lockfiles: only b15 differs (12 to 14, both real moves).
 - Limits: the base's patch files are not restored; a failed script that depends on `.bin` names stays inconclusive.
+
+## v0.4: three real pnpm projects (2026-12-28)
+
+- nanoid, defu and ni, one dependency update each. All three were flagged at first: pnpm's folder names made unchanged commands look new (see decisions). Fixed.
+- After the fix: nanoid and defu add nothing. ni adds three real behaviors (vitest 4 to 5) and is inconclusive: its tests fail on old and new.
+- The last tightening of the pattern was rerun on nanoid and defu, not ni.
