@@ -23,7 +23,8 @@ func currentDir() (string, error) {
 
 // baseFromRef writes the lockfile called lockName and the package.json that ref holds for dir into
 // out, with a workspace's member manifests and pnpm's workspace file, and returns the lockfile's path.
-func baseFromRef(project, dir, ref, out, lockName string) (string, error) {
+// Unless the lockfile was chosen by name, ref must not hold the other package manager's.
+func baseFromRef(project, dir, ref, out, lockName string, chosen bool) (string, error) {
 	git := func(args ...string) ([]byte, error) {
 		return exec.Command("git", append([]string{"-C", dir}, args...)...).Output()
 	}
@@ -62,6 +63,16 @@ func baseFromRef(project, dir, ref, out, lockName string) (string, error) {
 	isPnpm := lockName == "pnpm-lock.yaml"
 	if _, err := git("cat-file", "-e", sha+":./npm-shrinkwrap.json"); err == nil && !isPnpm {
 		return "", fmt.Errorf("%s has npm-shrinkwrap.json, which is not supported", ref)
+	}
+	// A project changing package manager may have had the new one's lockfile lying there, unused.
+	others := []string{"pnpm-lock.yaml"}
+	if isPnpm {
+		others = []string{"package-lock.json", "npm-shrinkwrap.json"}
+	}
+	for _, other := range others {
+		if _, err := git("cat-file", "-e", sha+":./"+other); err == nil && !chosen {
+			return "", fmt.Errorf("%s has %s: the package manager may have changed, which cannot be compared (name the lockfile that was installed with --head)", ref, other)
+		}
 	}
 	save := func(name string) ([]byte, error) {
 		b, err := git("cat-file", "blob", sha+":./"+name)

@@ -160,3 +160,10 @@
 - nanoid, defu and ni, one dependency update each. All three were flagged at first: pnpm's folder names made unchanged commands look new (see decisions). Fixed.
 - After the fix: nanoid and defu add nothing. ni adds three real behaviors (vitest 4 to 5) and is inconclusive: its tests fail on old and new.
 - The last tightening of the pattern was rerun on nanoid and defu, not ni.
+
+## v0.4 PR 3: Action, doctor and docs (2026-12-28)
+
+- The Action picks the package manager from the lockfile and installs pnpm into its tool root. The plan
+  said "pnpm must already be on the runner": that pnpm sits in the home folder, under `node_modules`,
+  which the sandbox cannot see and the action's scripts ignore.
+- `doctor` reports pnpm. README, roadmap and `docs/releases/v0.4.0.md`. Not tagged; README pins stay at v0.3.0.

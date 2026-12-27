@@ -158,3 +158,22 @@ func TestCheckSaysUnchangedOnACRLFCheckout(t *testing.T) {
 		t.Errorf("code=%d\n%s\n%s", code, out.String(), errw.String())
 	}
 }
+
+// A change of package manager, with the new one's lockfile already lying in the base, must not read
+// as an unchanged lockfile.
+func TestCheckRefusesAChangeOfPackageManagerFromABaseRef(t *testing.T) {
+	for kept, removed := range map[string]string{"pnpm-lock.yaml": "package-lock.json", "package-lock.json": "pnpm-lock.yaml"} {
+		dir := repo(t)
+		sh(t, dir, "git checkout -q -- app && echo '{}' >app/package-lock.json && echo \"lockfileVersion: '9.0'\" >app/pnpm-lock.yaml && git add -A && git -c user.name=t -c user.email=t@t.invalid commit -qm both && rm app/"+removed)
+		args := []string{"check", "--project", dir, "--subdir", "app", "--base-ref", "main", "--out", t.TempDir()}
+		var out, errw bytes.Buffer
+		if code := run(args, &out, &errw); code != 2 || !strings.Contains(errw.String(), removed) {
+			t.Errorf("%s kept: code=%d\n%s%s", kept, code, out.String(), errw.String())
+		}
+		// Naming the lockfile is the user's word that it is the one installed.
+		out.Reset()
+		if code := run(append(args, "--head", filepath.Join(dir, "app", kept)), &out, &errw); code != 0 || !strings.Contains(out.String(), "did not change") {
+			t.Errorf("%s named: code=%d\n%s%s", kept, code, out.String(), errw.String())
+		}
+	}
+}

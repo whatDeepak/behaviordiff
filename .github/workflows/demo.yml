@@ -31,6 +31,22 @@ jobs:
         run: |
           echo "exit code $CODE"
           test "$CODE" = 1
+      # The same on a pnpm project, with the pnpm the action installs.
+      - uses: ./
+        id: pnpm
+        with:
+          project: fixtures/fx-exec
+          subdir: pnpm-old
+          base-lockfile: fixtures/fx-exec/pnpm-old/pnpm-lock.yaml
+          head-lockfile: fixtures/fx-exec/pnpm-new/pnpm-lock.yaml
+          comment: "false"
+          fail-on-findings: "false"
+      - name: The added exec must be reported for pnpm
+        env:
+          CODE: ${{ steps.pnpm.outputs.exit-code }}
+        run: |
+          echo "exit code $CODE"
+          test "$CODE" = 1
       - name: Test, including the sandboxed tests
         env:
           BDIFF_TOOL_ROOT: ${{ runner.temp }}/bd-tool
