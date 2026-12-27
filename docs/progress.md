@@ -192,3 +192,10 @@
 
 - README pins and release notes, for the Action's install-script fix. Not tagged.
 - PR 37's demo run used the fixed Action on a GitHub runner with npm 11.19.1. No runner with npm 12 was tried.
+
+## Release titles (2026-12-28)
+
+- The releases had no title, so GitHub showed the merge commit's message. All six are now named by
+  their tag, and the release workflow sets `--title`. The workflow change is untried until the next tag.
+- v0.4.1: before tagging, the Docker test passed on the image built from `38aa5f5` (6 of 6 fixtures
+  flagged, the same lockfile adds nothing, the project `.npmrc` case passes).
