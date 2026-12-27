@@ -173,3 +173,10 @@
 - README pins and release notes. Not tagged.
 - Docker test on the built image (Docker Desktop 27.4.0): 6 of 6 npm fixtures flagged, the same lockfile
   adds nothing.
+
+## Claude Code project setup (2026-12-28)
+
+- `.claude/` hooks and checks, a PR template and `dependabot.yml`, from the North Star template.
+- The repo sits in WSL and Claude Code runs on Windows. There the template's Stop hook skipped silently
+  (git refused the path), so `.claude/hooks/wsl.mjs` runs both hooks inside the distro.
+- The Stop hook runs gofmt, vet and `go test ./...` without the sandboxed tests; run those by hand.
