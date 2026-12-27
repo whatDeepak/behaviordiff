@@ -187,3 +187,8 @@
   npm 12.2.3: `node` was missing and `pnpm` 12.31.0 failed with "exec format error", as its placeholder has no
   shebang. pnpm 10 has no install script. `setup.sh` now allows `node` and `pnpm` in the tool root's
   `package.json`, by name. The new test passes with npm 11.21.3 and 12.2.3.
+
+## v0.4.1 prepared (2026-12-28)
+
+- README pins and release notes, for the Action's install-script fix. Not tagged.
+- PR 37's demo run used the fixed Action on a GitHub runner with npm 11.19.1. No runner with npm 12 was tried.
