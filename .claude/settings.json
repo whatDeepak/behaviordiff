@@ -1,0 +1,36 @@
+{
+  "permissions": {
+    "deny": [
+      "Edit(./.claude/settings.json)",
+      "Edit(./.claude/checks.json)",
+      "Edit(./.claude/hooks/**)"
+    ]
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/wsl.mjs", "format-edited.mjs"],
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/wsl.mjs", "stop-check.mjs"],
+            "timeout": 300
+          }
+        ]
+      }
+    ]
+  }
+}

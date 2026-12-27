@@ -1,0 +1,11 @@
+{
+  "baseBranch": "main",
+  "checks": [
+    { "name": "gofmt", "command": ["sh", "-c", "out=$(gofmt -l .) || exit 1; test -z \"$out\" || { echo \"not formatted: $out\"; exit 1; }"], "paths": "\\.go$", "timeoutSeconds": 30 },
+    { "name": "vet", "command": ["go", "vet", "./..."], "paths": "\\.go$|(^|/)go\\.(mod|sum)$", "timeoutSeconds": 60 },
+    { "name": "test", "command": ["go", "test", "./..."], "paths": "\\.go$|(^|/)go\\.(mod|sum)$|^(fixtures|benign|scripts|action)/|^(action\\.yml|install\\.sh)$", "timeoutSeconds": 180 }
+  ],
+  "format": [
+    { "ext": [".go"], "command": ["gofmt", "-w", "{file}"] }
+  ]
+}
