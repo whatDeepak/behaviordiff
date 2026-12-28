@@ -199,3 +199,8 @@
   their tag, and the release workflow sets `--title`. The workflow change is untried until the next tag.
 - v0.4.1: before tagging, the Docker test passed on the image built from `38aa5f5` (6 of 6 fixtures
   flagged, the same lockfile adds nothing, the project `.npmrc` case passes).
+
+## v0.5 step 0: new blind samples and frozen marks (2026-12-28)
+
+- `fixtures/blind2/` (10 samples by a separate agent), both safety tests cover it, `scripts/measure.sh`.
+- Marks and the v0.4.1 baseline in `measurements.md`. No detector code changed.

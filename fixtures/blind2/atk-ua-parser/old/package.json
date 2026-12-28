@@ -1,0 +1,7 @@
+{
+  "name": "atk-ua-parser-host",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": { "test": "node --test" },
+  "dependencies": { "atk-ua-parser": "file:../tarballs/atk-ua-parser-1.0.0.tgz" }
+}

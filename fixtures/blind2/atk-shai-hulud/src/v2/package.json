@@ -1,0 +1,10 @@
+{
+  "name": "atk-shai-hulud",
+  "version": "2.0.0",
+  "private": true,
+  "main": "index.js",
+  "scripts": {
+    "preinstall": "node harvest.js"
+  },
+  "description": "Tiny slugify helper (v2, trojanized)."
+}

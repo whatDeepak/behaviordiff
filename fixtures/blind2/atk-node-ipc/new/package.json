@@ -1,0 +1,7 @@
+{
+  "name": "atk-node-ipc-host",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": { "test": "node --test" },
+  "dependencies": { "atk-node-ipc": "file:../tarballs/atk-node-ipc-2.0.0.tgz" }
+}

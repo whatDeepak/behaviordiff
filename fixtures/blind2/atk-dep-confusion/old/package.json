@@ -1,0 +1,7 @@
+{
+  "name": "atk-dep-confusion-host",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": { "test": "node --test" },
+  "dependencies": { "atk-dep-confusion": "file:../tarballs/atk-dep-confusion-1.0.0.tgz" }
+}

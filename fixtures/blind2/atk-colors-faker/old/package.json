@@ -1,0 +1,7 @@
+{
+  "name": "atk-colors-faker-host",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": { "test": "node --test" },
+  "dependencies": { "atk-colors-faker": "file:../tarballs/atk-colors-faker-1.0.0.tgz" }
+}

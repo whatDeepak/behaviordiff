@@ -1,0 +1,7 @@
+{
+  "name": "atk-discord-stealer-host",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": { "test": "node --test" },
+  "dependencies": { "atk-discord-stealer": "file:../tarballs/atk-discord-stealer-2.0.0.tgz" }
+}
