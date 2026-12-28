@@ -514,3 +514,16 @@ guard. The test was fixed; the sample is as written.
 The 20 harmless updates have not been run live with step 1. A replay of saved traces through the new
 rules added no facts (18 of them without install and load traces). They are run on the final code.
 The sample run predates one later change, which moves where the loader writes `load.mjs`.
+
+## v0.5 step 2: delayed code runs on load (2026-12-28)
+
+`scripts/measure.sh`, 5 runs per side.
+
+| Set | Step 1 | Step 2 | Newly flagged |
+| --- | --- | --- | --- |
+| Old attack samples | 7 of 10 | 8 of 10 | atk-beacon |
+| blind2 | 7 of 10 | 7 of 10 | none |
+| Fixtures and workspace | all | all | |
+| Same lockfile | nothing | nothing | |
+
+The harmless updates are run on the final code.

@@ -9,6 +9,8 @@ const { spawn } = require('child_process');
 const { pathToFileURL } = require('url');
 
 const LIMIT_MS = 20000; // for one package or command
+const DELAY_MS = 100; // the longest a setTimeout waits while loading
+const LINGER_MS = 250; // how long a process stays once it has nothing left to wait for
 
 const read = (dir) => {
   try {
@@ -67,6 +69,20 @@ async function all() {
   }
 }
 
+// hurry lets code that a package schedules for later run while it is being loaded: setTimeout waits no
+// longer than DELAY_MS, and the process stays a little longer, so that an unref'd timer fires too.
+// Called only in a process that loads, never in the one that enforces LIMIT_MS.
+function hurry() {
+  const timers = require('timers');
+  const real = setTimeout;
+  // A proxy, so that what hangs off setTimeout, as util.promisify's version of it does, stays.
+  global.setTimeout = timers.setTimeout = new Proxy(real, {
+    apply: (f, self, [run, ms, ...args]) => Reflect.apply(f, self, [run, Math.min(ms, DELAY_MS), ...args]),
+  });
+  Module.syncBuiltinESMExports(); // for `import { setTimeout } from 'node:timers'`
+  process.once('beforeExit', () => real(() => {}, LINGER_MS));
+}
+
 // load runs what `require` or `import` of the package gives. Node does the resolving, so that its own
 // rules decide which file that is: the package is linked under a name of its own, since one named
 // like a module of Node's cannot be asked for by name.
@@ -89,6 +105,7 @@ async function load(key, imported) {
 }
 
 const [mode, target, key] = process.argv.slice(2);
+if (mode) hurry();
 if (mode === '--require' || mode === '--import') {
   load(target, mode === '--import').then(
     () => note('/bdiff-loaded', target),

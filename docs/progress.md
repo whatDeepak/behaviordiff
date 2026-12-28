@@ -210,3 +210,9 @@
 - Writes under `/tmp` are facts with their names kept. npm's compile cache is off in the sandbox, and the loader's own link and `load.mjs` are left out.
 - Saved traces of the 20 harmless updates, replayed: no added fact. Those traces predate the compile cache setting, so their noise with it on was not measured.
 - Not measured: detection on the blind samples.
+
+## v0.5: delayed code runs during loading (2026-12-28)
+
+- `load.js` shortens `setTimeout` while loading and waits 250 ms before a loading process ends.
+- A new test (unref'd timers through `require`, a named import of `node:timers` and a command; a 60 s timer) failed before and passes after.
+- Not measured: the effect on the harmless updates (added facts, run-to-run noise, load time) and on the blind samples.

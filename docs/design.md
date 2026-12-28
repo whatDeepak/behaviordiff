@@ -54,6 +54,13 @@ name and loaded by it. Copying the `exports` rules was tried and got conditions 
 Limit: this shows what a package does when imported, not what its functions do. A package can also
 detect that it is being loaded this way and do nothing.
 
+A package can also put its work off until later, with a timer the loading process does not wait for.
+While loading, `setTimeout` (the global one and `node:timers`) waits at most 100 ms, and a process that
+has nothing left to wait for stays 250 ms more. `setInterval`, the clock and the test run are left as
+they are, as are worker threads, processes the package starts and `util.promisify(setTimeout)`.
+The cost: a time limit or a wait set with `setTimeout` ends early, which can stop an operation that
+would have finished, and a callback that checks the time passed may now do nothing.
+
 ## Tests that already fail
 
 Many real projects have a test that fails in the sandbox whatever the dependencies are. If every run on
