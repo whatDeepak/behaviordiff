@@ -216,3 +216,10 @@
 - `load.js` shortens `setTimeout` while loading and waits 250 ms before a loading process ends.
 - A new test (unref'd timers through `require`, a named import of `node:timers` and a command; a 60 s timer) failed before and passes after.
 - Not measured: the effect on the harmless updates (added facts, run-to-run noise, load time) and on the blind samples.
+
+## v0.5: each load is repeated in another time zone and language (2026-12-28)
+
+- `load.js` loads everything twice, the second time as a Moscow, Russian-language machine.
+- A new test (gated code through `require`, `import` and a command) failed before and passes after, so the zone and locale take effect in the sandbox.
+- Not measured: the effect on the harmless updates (added facts, noise, load time) and on the blind samples.
+

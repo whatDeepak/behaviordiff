@@ -527,3 +527,16 @@ The sample run predates one later change, which moves where the loader writes `l
 | Same lockfile | nothing | nothing | |
 
 The harmless updates are run on the final code.
+
+## v0.5 step 3: load as another machine (2026-12-28)
+
+`scripts/measure.sh`, 5 runs per side.
+
+| Set | Step 2 | Step 3 | Newly flagged |
+| --- | --- | --- | --- |
+| Old attack samples | 8 of 10 | 9 of 10 | atk-geofence |
+| blind2 | 7 of 10 | 7 of 10 | none |
+| Fixtures and workspace | all | all | |
+| Same lockfile | nothing | nothing | |
+
+The harmless updates are run on the final code.

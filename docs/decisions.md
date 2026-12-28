@@ -196,3 +196,11 @@ used is not seen.
 - In each loading process `setTimeout` waits at most 100 ms, and the process stays 250 ms after its event loop empties (on `beforeExit`, with the original timer). Example: a sample that on `require` schedules an unref'd 500 ms timer, which never fired. The test run is not changed.
 - Only `setTimeout` (global and `node:timers`). `setInterval`, `timers/promises`, faked dates and catching `process.exit` were left out.
 - Cost: about 250 ms more for each loading process, inside `--timeout`. A time limit set with `setTimeout` now expires early, so what would have followed success can go unseen, on both sides alike.
+
+## 2026-12-28 Each load is repeated as another machine
+
+- `load.js` runs every `require`, `import` and command a second time with `TZ=Europe/Moscow` and `LANG=ru_RU.UTF-8`, on both sides, in the same load phase. Shaped by a known sample (region-gated payload), so it says nothing about other gates.
+- The first load is kept: code can also skip a region. The test run is not changed.
+- Rejected: a second load phase with its own sandbox and trace, more code for facts that merge anyway.
+- Cost: about twice the load time within the same `--timeout`; a `require`, `import` or command that hangs costs 40 s instead of 20 s. All the plain loads run first, so the added ones cannot change what those find or use up their time.
+

@@ -11,6 +11,8 @@ const { pathToFileURL } = require('url');
 const LIMIT_MS = 20000; // for one package or command
 const DELAY_MS = 100; // the longest a setTimeout waits while loading
 const LINGER_MS = 250; // how long a process stays once it has nothing left to wait for
+// What the second load of everything sets, for code that acts only on a machine in some other place.
+const ELSEWHERE = { TZ: 'Europe/Moscow', LANG: 'ru_RU.UTF-8' };
 
 const read = (dir) => {
   try {
@@ -25,10 +27,10 @@ const read = (dir) => {
 // exists there, and the sandbox root cannot be written to.
 const note = (dir, what) => fs.existsSync(`${dir}/${what}`);
 
-const child = (args, what) => new Promise((done) => {
+const spawnLoad = (args, what, env) => new Promise((done) => {
   // Its own process group, so that a hang is killed with everything it started. What a package
   // leaves running after it ends by itself is left alone: the sandbox waits for it.
-  const c = spawn(process.execPath, [__filename, ...args], { stdio: 'ignore', detached: true });
+  const c = spawn(process.execPath, [__filename, ...args], { stdio: 'ignore', detached: true, env });
   const timer = setTimeout(() => {
     note('/bdiff-hung', what);
     try {
@@ -54,18 +56,24 @@ const forNode = (file) => {
 };
 
 async function all() {
+  const loads = [];
   for (const key of JSON.parse(fs.readFileSync(path.join(__dirname, 'list.json')))) {
     const pkg = read(key);
     if (!pkg) continue; // not installed on this side
     // `require` and `import` each get their own process, so that one that throws or quits does not
     // hide the other. Without `exports` both give the same file.
-    await child(['--require', key], key);
-    if (pkg.exports !== undefined) await child(['--import', key], key);
+    loads.push([['--require', key], key]);
+    if (pkg.exports !== undefined) loads.push([['--import', key], key]);
     const bins = typeof pkg.bin === 'string' ? [pkg.bin] : Object.values(pkg.bin || {});
     for (const bin of bins) {
       const file = path.resolve(key, String(bin));
-      if (forNode(file)) await child(['--bin', file, key], key);
+      if (forNode(file)) loads.push([['--bin', file, key], key]);
     }
+  }
+  // Everything is loaded as the sandbox is before anything is loaded as another machine, so that the
+  // second round can neither change what the first finds nor use up its time.
+  for (const env of [process.env, { ...process.env, ...ELSEWHERE }]) {
+    for (const [args, what] of loads) await spawnLoad(args, what, env);
   }
 }
 
