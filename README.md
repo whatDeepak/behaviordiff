@@ -119,7 +119,8 @@ Measured at v0.1.0 on one machine (WSL2), and the full table has not been re-run
 
 - **Only what runs is seen.** A changed package is loaded even if no test reaches it, but a function nothing calls is not run. The report says which packages the tests opened and which were only loaded.
 - **A hostile package can evade it:** by detecting the sandbox or the loader, waiting for a date or a host name, or printing test counts of its own so that failing tests look the same on both sides (`--strict`, `--no-load`).
-- **Ignored by design:** writes under the workspace, `/tmp`, `/dev`, `/proc`, `/sys` and `~/.npm`; plain file reads are not traced, only opens. Versions in process arguments are not compared.
+- **Ignored by design:** writes under the workspace, `/dev` (`/dev/shm` too), `/proc`, `/sys` and `~/.npm`; plain file reads are not traced, only opens. Versions in process arguments are not compared.
+- **Under `/tmp` only a new file name is seen.** A name that differs from run to run is not reported, nor is a file the old version also wrote, and contents are not compared. A name that differs only in a number of 4+ digits or a hex run of 12+ counts as the same.
 - **The sandbox is `bwrap`,** which limits what a test run can reach but is not a virtual machine.
 - **x86_64, npm and [pnpm](#pnpm) only,** on Linux, or npm in [Docker](#run-it-with-docker). Workspaces work from the workspace root; no Yarn or private registries yet ([roadmap](docs/roadmap.md)).
 - **"Opened" is not "executed".** A linter that only reads a changed package counts.
@@ -132,7 +133,7 @@ The commands below are npm's; a pnpm project uses pnpm's.
 1. **Prefetch** (network on): `npm ci --ignore-scripts` inside bubblewrap, with a clean environment and its own HOME and cache. No package code runs.
 2. **Test** (network off): first the install scripts the prefetch skipped (`npm rebuild`), traced, then the project's test command runs inside bubblewrap with `--unshare-net`, an empty root with only `/usr`, `/etc`, the toolchain and the workspace mounted, and a fake HOME holding randomly generated canary credentials. `strace -f` wraps the whole sandbox from outside, so package code cannot touch the trace.
 3. **Load** (network off): every new or changed package is then loaded through `require` and `import`, and its commands run with `--help`, in a second traced sandbox run. This reaches packages the tests never open. What loading did is compared separately and marked `(on load)`.
-4. **Normalize** the traces into facts: `process_exec`, `net_connect`, `dns_query`, `file_read_sensitive`, `file_write_outside_workspace`, `persistence_write`. Temp names, timestamps, canary tokens, long hex or numbers, semver strings, pnpm's package folder names and the order of `--conditions` are normalized away.
+4. **Normalize** the traces into facts: `process_exec`, `net_connect`, `dns_query`, `file_read_sensitive`, `file_write_outside_workspace`, `persistence_write`. Temp names, timestamps, canary tokens, long hex or numbers, semver strings, pnpm's package folder names and the order of `--conditions` are normalized away. Files written under `/tmp` keep their names.
 5. **Flag rule:** a fact is reported only if it is in **every** new run and in **no** old run. Facts present in some old runs are "unstable", not reported. A run that times out makes the comparison inconclusive. So do failing tests, unless every run on both sides fails with the same exit code and test counts and still opens the same project files; then they are compared and the report says so.
 
 No LLM calls, no telemetry.

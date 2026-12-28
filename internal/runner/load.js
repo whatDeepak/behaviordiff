@@ -75,6 +75,8 @@ async function load(key, imported) {
   const dir = fs.mkdtempSync('/tmp/bdiff-load-');
   fs.mkdirSync(`${dir}/node_modules`);
   fs.symlinkSync(path.resolve(key), `${dir}/node_modules/${name}`);
+  // Written before any of the package's code runs: the trace leaves out only this first write.
+  fs.writeFileSync(`${dir}/load.mjs`, `import '${name}';\n`);
   if (!imported) {
     try {
       Module.createRequire(`${dir}/load.js`)(name);
@@ -83,7 +85,6 @@ async function load(key, imported) {
       if (!/^ERR_REQUIRE_/.test(e.code)) throw e; // ESM with a top-level await
     }
   }
-  fs.writeFileSync(`${dir}/load.mjs`, `import '${name}';\n`);
   await import(pathToFileURL(`${dir}/load.mjs`).href);
 }
 

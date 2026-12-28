@@ -184,3 +184,9 @@ used is not seen.
 
 - `.pnpm/<name>@<version>_<peers>/node_modules/` becomes `.pnpm/<folder>/node_modules/`. The folder is renamed by any bump of the package or a peer, which flagged unchanged commands: `oxlint` in nanoid, `vitest` in defu. The version rule missed it, as `_` follows the version.
 - The package and file run are still compared. Like the version rule, this hides a swap to another version of the same package.
+
+## 2026-12-28 New files under /tmp are reported
+
+- A file written under `/tmp` is a `file_write_outside_workspace` fact with its name kept; canary, timestamp, hex and number rules still apply. Replaces the "ignored under `/tmp`" part of Day 3 rule 9. Example: of the five v0.1.0 attack samples missed, three only write under `/tmp`. Exec arguments keep `/tmp/<tmp>`.
+- `NODE_DISABLE_COMPILE_CACHE=1` in the sandbox. Example: a one-line `npm test` wrote 191 files under `/tmp/node-compile-cache` and its install phase 1049, with random temp names. A path rule for them was rejected: a package could write under it unseen.
+- The loader's first link and first `load.mjs` in `/tmp/bdiff-load-XXXXXX` are left out, by process and order, not by folder name. Example: `symlink(..., "/tmp/bdiff-load-RXVNej/node_modules/bdiff-loaded-package")` in the b06 load trace.

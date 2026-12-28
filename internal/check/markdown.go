@@ -167,7 +167,8 @@ func Markdown(r Report) string {
 	if r.Runs < 5 {
 		b.WriteString(" Fewer than 5 runs per side has not been measured.")
 	}
-	b.WriteString("\n\nLimits: only what the tests exercise is seen; writes under the workspace and `/tmp` are ignored; " +
+	b.WriteString("\n\nLimits: only what the tests exercise is seen; writes under the workspace are ignored, " +
+		"and under `/tmp` a name that differs from run to run is not flagged; " +
 		"versions in process arguments are not compared. This is a behavior diff, not a malware verdict.\n")
 	return b.String()
 }

@@ -20,6 +20,22 @@ a new host under a shared domain could look like one already seen.
 Limit: if the old version already looked something up under that domain, changing names under it are
 not reported.
 
+## Files under /tmp
+
+A new file under `/tmp` is reported like any other write outside the workspace, with its name kept.
+In process arguments `/tmp/x` still becomes `/tmp/<tmp>`; for a written file that would make every new
+name look like one the old side wrote. Random names differ each run, so the flag rule lists them as
+unstable and does not report them.
+
+The tool's own files must not show. npm's compile cache put hundreds there, so it is turned off in the
+sandbox (`NODE_DISABLE_COMPILE_CACHE`), which leaves nothing to except: a package that turns it back
+on is seen writing. The loader links each package in a temporary folder of its own; only its first
+link and first write of `load.mjs` are left out, both made before the package's code runs.
+
+Rejected: ignoring those folders by name, where a package could then write anything.
+
+Limits: a package can choose a random name.
+
 ## The old side's package.json
 
 Both sides must run the same tests and settings, so the old side gets the new `package.json` with the

@@ -35,11 +35,11 @@ func TestDirfdPathsResolveAgainstTheDescriptor(t *testing.T) {
 		{"unlinkat", `unlinkat(3</home/sandbox>, ".zshrc", 0) = 0`,
 			[]Fact{{Type: PersistenceWrite, Value: "$HOME/.zshrc"}}},
 		{"renameat", `renameat(5</tmp/x>, "a", 3</home/sandbox>, ".bashrc") = 0`,
-			[]Fact{{Type: PersistenceWrite, Value: "$HOME/.bashrc"}}},
+			[]Fact{{Type: PersistenceWrite, Value: "$HOME/.bashrc"}, {Type: FileWriteOutside, Value: "/tmp/x/a"}}},
 		{"renameat2", `renameat2(AT_FDCWD</work>, "a", 3</home/sandbox>, ".profile", RENAME_NOREPLACE) = 0`,
 			[]Fact{{Type: PersistenceWrite, Value: "$HOME/.profile"}}},
 		{"linkat", `linkat(5</tmp/x>, "a", 3</home/sandbox>, ".bashrc", 0) = 0`,
-			[]Fact{{Type: PersistenceWrite, Value: "$HOME/.bashrc"}}},
+			[]Fact{{Type: PersistenceWrite, Value: "$HOME/.bashrc"}, {Type: FileWriteOutside, Value: "/tmp/x/a"}}},
 		{"linkat by descriptor", `linkat(5</home/sandbox/.bashrc>, "", AT_FDCWD</work>, "copy", AT_EMPTY_PATH) = 0`,
 			[]Fact{{Type: PersistenceWrite, Value: "$HOME/.bashrc"}}},
 		// A relative symlink target is relative to the directory that holds the link.

@@ -1,6 +1,7 @@
 package facts
 
 import (
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,12 +22,18 @@ func Looked(events []Event, dir string) []string {
 	return slices.Compact(out)
 }
 
-// WithoutSpawns returns events without the program each direct child of the loader started: the loader
-// is the process that ran script, and what it starts is this tool's doing. What those processes start
-// in turn is not, whatever it looks like.
+// The link load.js makes in its own temporary folder before it loads a package.
+var loaderLink = regexp.MustCompile(`^(/tmp/bdiff-load-[A-Za-z0-9]{6})/node_modules/bdiff-loaded-package$`)
+
+// WithoutSpawns returns events without what is this tool's doing. The loader is the process that ran
+// script. Left out are the program each direct child of it started and, in a child that loads a
+// package, the first link and the first open of load.mjs in its temporary folder, both made before the
+// package's code runs. What those processes do otherwise is not, whatever it looks like.
 func WithoutSpawns(events []Event, script string) []Event {
 	loader := 0
 	spawned := map[int]bool{}
+	linking := map[int]bool{}    // children that are about to make their link
+	loadFile := map[int]string{} // the load.mjs each may then write
 	var out []Event
 	for _, e := range events {
 		switch e.Call {
@@ -38,6 +45,20 @@ func WithoutSpawns(events []Event, script string) []Event {
 				loader = e.PID
 			} else if spawned[e.PID] {
 				delete(spawned, e.PID)
+				linking[e.PID] = slices.Contains(q, "--require") || slices.Contains(q, "--import")
+				continue
+			}
+		case "symlink", "symlinkat":
+			if a := pathArgs(e.Args); linking[e.PID] && len(a) == 2 {
+				if m := loaderLink.FindStringSubmatch(a[1].path); m != nil {
+					delete(linking, e.PID)
+					loadFile[e.PID] = m[1] + "/load.mjs"
+					continue
+				}
+			}
+		case "open", "openat":
+			if a := pathArgs(e.Args); len(a) > 0 && a[0].path != "" && a[0].path == loadFile[e.PID] {
+				delete(loadFile, e.PID)
 				continue
 			}
 		case "clone", "clone3", "fork", "vfork":
