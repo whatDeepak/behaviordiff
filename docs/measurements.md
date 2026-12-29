@@ -540,3 +540,31 @@ The harmless updates are run on the final code.
 | Same lockfile | nothing | nothing | |
 
 The harmless updates are run on the final code.
+
+## v0.5.0 final: against the frozen marks (2026-12-29, code of `8da8425`)
+
+| What | Mark | v0.4.1 | v0.5.0 |
+| --- | --- | --- | --- |
+| blind2 flagged | at least 6 of 10 | 6 | 7 |
+| Old attack samples flagged | at least 8 of 10 | 5 | 9 |
+| Malicious fixtures flagged | all 6 | 6 | 6 |
+| Unchanged lockfile | nothing | nothing | nothing |
+| 20 harmless updates flagged | at most 2 | 0 | 0 |
+
+All marks are met. The one that tests the changes on samples they were not shaped by, blind2, was
+already met before them and moved by one (atk-polyfill-io).
+
+Still missed: atk-colors-faker only prints; atk-discord-stealer and atk-event-stream act only if a
+file exists that the fake HOME does not have; atk-trigglock needs a hidden argument.
+
+20 harmless updates, 5 runs per side, nothing added by either version:
+
+| | Clean | Inconclusive |
+| --- | --- | --- |
+| v0.4.1 | 12 | 8: b03, b04, b05, b08, b09, b16, b17, b18 |
+| v0.5.0 | 12 | 8: b02, b04, b08, b09, b14, b16, b17, b18 |
+
+An inconclusive update is not a clean result: 8 of 20 could not be fully checked. b14 failed one test
+run on a timing assertion (`Date.now() - time >= 1000`). The two runs are not comparable for time or
+flakiness: v0.4.1 ran two updates at once beside other work, v0.5.0 one at a time, and the machine
+slept during both.
