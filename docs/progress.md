@@ -242,3 +242,20 @@
 
 - Notes in `releases/v0.6.0.md`, README pins and measured table, roadmap. No code change.
 - Not done: the tag, and the install and Docker tests of the published release.
+
+## The released v0.6.0 Action and `go install` (2026-12-29)
+
+In the private test repository, on GitHub-hosted `ubuntu-24.04`, with the Action at `v0.6.0` and its planted fixtures:
+
+| Case | Result |
+| --- | --- |
+| Clean npm update (`ms`) | passed, stopped after 2 of 5 runs |
+| Planted `fx-exec` update, npm | job failed (exit 1), comment names `process_exec id` |
+| Planted `fx-connect` update, `pnpm-version: "10"` | job failed (exit 1), comment names the host and address |
+| npm 12.2.3 on the runner before the Action, clean and planted | passed and failed as above; the check itself uses the npm 11 the Action installs |
+| `all-runs: "true"`, clean update | passed after 5 runs per side |
+
+`go install .../cmd/behaviordiff@v0.6.0` in WSL built a binary that reports `v0.6.0` and flagged `fx-exec`.
+
+- New test: the Action's `all-runs` input reaches `check` as `--all-runs`. It failed with that line of `run.sh` removed.
+- Not done: a real project with a real dependency update.
