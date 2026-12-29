@@ -223,3 +223,8 @@
 - A new test (gated code through `require`, `import` and a command) failed before and passes after, so the zone and locale take effect in the sandbox.
 - Not measured: the effect on the harmless updates (added facts, noise, load time) and on the blind samples.
 
+## v0.5.0 release notes (2026-12-29)
+
+- PRs 40 to 43 merged. On the merged tree `gofmt -l .` printed nothing, `go vet ./...` and `go test ./...` passed with the npm and pnpm tool roots.
+- Release notes, README version pins and measured table. Not done yet: the Docker test on an image built from this code, the tag, and an install test of the published files.
+

@@ -24,7 +24,9 @@ Not planned: native macOS or Windows. The sandbox and the recording are Linux-sp
    settings; macOS has not been tried, and Linux uses the binary (`docs/docker-test.md`).
 3. **v0.3:** npm workspaces.
 4. **v0.4:** pnpm 10 and 12 (`docs/spikes/pnpm.md`).
-5. **Later:** private registries, Yarn, a second language, ordered by what users ask for.
+5. **v0.5:** catch some updates that hide: new files under `/tmp`, delayed code and a second machine
+   setting on load.
+6. **Later:** private registries, Yarn, a second language, ordered by what users ask for.
 
 Each release has notes with its measured results in `docs/releases/`.
 
