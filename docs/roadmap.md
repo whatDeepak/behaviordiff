@@ -26,7 +26,8 @@ Not planned: native macOS or Windows. The sandbox and the recording are Linux-sp
 4. **v0.4:** pnpm 10 and 12 (`docs/spikes/pnpm.md`).
 5. **v0.5:** catch some updates that hide: new files under `/tmp`, delayed code and a second machine
    setting on load.
-6. **Later:** private registries, Yarn, a second language, ordered by what users ask for.
+6. **v0.6:** a check stops early when the update is clean.
+7. **Later:** private registries, Yarn, a second language, ordered by what users ask for.
 
 Each release has notes with its measured results in `docs/releases/`.
 

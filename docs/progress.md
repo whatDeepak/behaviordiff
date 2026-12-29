@@ -237,3 +237,8 @@
 - Four updates timed live: 2.5 times faster. Misses and limits are in `measurements.md`.
 - `gofmt -l .`, `go vet ./...` and `go test ./...` passed, with `BDIFF_TOOL_ROOT` and `BDIFF_PNPM_ROOTS` set.
 - Not done: the time over all 20, the action's `all-runs` input in a real workflow, a release.
+
+## v0.6.0 release notes (2026-12-29)
+
+- Notes in `releases/v0.6.0.md`, README pins and measured table, roadmap. No code change.
+- Not done: the tag, and the install and Docker tests of the published release.
