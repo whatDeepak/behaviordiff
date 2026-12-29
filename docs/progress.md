@@ -242,3 +242,22 @@
 
 - Notes in `releases/v0.6.0.md`, README pins and measured table, roadmap. No code change.
 - Not done: the tag, and the install and Docker tests of the published release.
+
+## The released v0.6.0 Action and `go install` (2026-12-29)
+
+In the private test repository, on GitHub-hosted `ubuntu-24.04`, with the Action at `v0.6.0` and its planted fixtures:
+
+| Case | Result |
+| --- | --- |
+| Clean npm update (`ms`) | passed, stopped after 2 of 5 runs |
+| Planted `fx-exec` update, npm | job failed (exit 1), comment names `process_exec id` |
+| Planted `fx-connect` update, `pnpm-version: "10"` | job failed (exit 1), comment names the host and address |
+| npm 12.2.3 on the runner before the Action, clean and planted | passed and failed as above; the check itself uses the npm 11 the Action installs |
+| `all-runs: "true"`, clean update | passed after 5 runs per side |
+
+`go install .../cmd/behaviordiff@v0.6.0` in WSL built a binary that reports `v0.6.0` and flagged `fx-exec`.
+
+- New test: the Action's `all-runs` input reaches `check` as `--all-runs`. It failed with that line of `run.sh` removed.
+- A real update on a real project: `koajs/koa`'s Dependabot bump of `koa-compose` 4.1.0 to 4.3.1, in a private copy, with the README's workflow pasted unchanged. Passed: nothing added, stopped after 2 of 5 runs, job 293 s. No setting was needed.
+- Bug: the report listed 26 old-only and 26 new-only processes that differ only in a temporary folder name under the project (`/work/coverage/bench-test-XXXXXX`). Only names under `/tmp` are normalized (`internal/facts/normalize.go`), so these fill the report, and a new process given such a path could never be flagged. Not fixed.
+- Seen once: GitHub registered no workflow in the brand-new copy until the pull request was closed and reopened.

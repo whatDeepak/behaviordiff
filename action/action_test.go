@@ -188,6 +188,32 @@ func TestRunScriptChecksTheDirectoryAndThePath(t *testing.T) {
 	}
 }
 
+// The all-runs input must reach the check as --all-runs, and only when it is "true".
+func TestRunScriptPassesAllRuns(t *testing.T) {
+	d := t.TempDir()
+	repo, bin, args := filepath.Join(d, "repo"), filepath.Join(d, "behaviordiff"), filepath.Join(d, "args")
+	os.MkdirAll(repo, 0o755)
+	os.WriteFile(filepath.Join(repo, "package-lock.json"), []byte("new\n"), 0o644)
+	os.WriteFile(bin, []byte("#!/bin/sh\necho \"$*\" >"+args+"\n"), 0o755)
+	script, _ := filepath.Abs("run.sh")
+	for value, want := range map[string]bool{"true": true, "false": false} {
+		os.Remove(args)
+		sh(t, ".", []string{"RUNNER_TEMP=" + d, "GITHUB_WORKSPACE=" + repo, "GITHUB_OUTPUT=" + filepath.Join(d, "output"), "GITHUB_STEP_SUMMARY=" + filepath.Join(d, "summary"),
+			"BD_BINARY=" + bin, "BD_TOOL_ROOT=/nonexistent", "BD_BASE_LOCKFILE=old/package-lock.json", "BD_ALL_RUNS=" + value}, "bash", script)
+		got, err := os.ReadFile(args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(got), " --all-runs ") != want {
+			t.Errorf("all-runs %s: %s", value, got)
+		}
+	}
+	b, err := os.ReadFile("../action.yml")
+	if err != nil || !strings.Contains(string(b), "BD_ALL_RUNS: ${{ inputs.all-runs }}") {
+		t.Errorf("action.yml does not pass the all-runs input on: %v", err)
+	}
+}
+
 // PATH is used to find the shell before any script can clean it.
 func TestActionStepsNameTheShellByPath(t *testing.T) {
 	b, err := os.ReadFile("../action.yml")
