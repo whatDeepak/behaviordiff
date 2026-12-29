@@ -228,3 +228,12 @@
 - PRs 40 to 43 merged. On the merged tree `gofmt -l .` printed nothing, `go vet ./...` and `go test ./...` passed with the npm and pnpm tool roots.
 - Release notes, README version pins and measured table. Not done yet: the Docker test on an image built from this code, the tag, and an install test of the published files.
 
+
+## Stopping early when an update is clean (2026-12-29)
+
+- A check stops after 2 runs per side when nothing was added and nothing was wrong; `--all-runs` (the action's `all-runs`) does them all. The report says when it stopped.
+- New tests in `internal/check` failed before and pass after. One in `internal/facts` guards the rule the stop rests on, and passed from the start.
+- Marks written first, all met: the same samples flagged as v0.5.0, unchanged lockfiles stop at 2. Replaying the 20 updates: same added behaviors, 11 stop, b08, b09 and b14 turn from inconclusive to clean.
+- Four updates timed live: 2.5 times faster. Misses and limits are in `measurements.md`.
+- `gofmt -l .`, `go vet ./...` and `go test ./...` passed, with `BDIFF_TOOL_ROOT` and `BDIFF_PNPM_ROOTS` set.
+- Not done: the time over all 20, the action's `all-runs` input in a real workflow, a release.

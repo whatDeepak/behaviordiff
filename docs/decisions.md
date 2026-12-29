@@ -204,3 +204,8 @@ used is not seen.
 - Rejected: a second load phase with its own sandbox and trace, more code for facts that merge anyway.
 - Cost: about twice the load time within the same `--timeout`; a `require`, `import` or command that hangs costs 40 s instead of 20 s. All the plain loads run first, so the added ones cannot change what those find or use up their time.
 
+## 2026-12-29 A clean check stops after 2 runs per side
+
+- When 2 runs per side add nothing and nothing is wrong, the other 3 are left out. No added behavior can be missed by this: one must be in every new run and no old run. `--all-runs` does them all.
+- Accepted: a test or load that fails only in runs 3 to 5 goes unnoticed. On the saved v0.5.0 runs, b08, b09 and b14 would read clean instead of inconclusive.
+- Rejected: 1 run per side (notices even less). Not part of this: loading, the repeated download, running in parallel by default, the causes of inconclusive results.

@@ -40,7 +40,7 @@ const usage = `usage:
   behaviordiff delta -old D1,D2,... -new D1,D2,...   flag rule: in every new run, in no old run (JSON)
   behaviordiff check (--base-ref REF | --base LOCKFILE) [--head LOCKFILE] [--project DIR] [--subdir D]
                [--tool-root DIR]
-               [--runs 5] [--jobs 1] [--out DIR] [--npm-cache DIR] [--timeout 5m] [--no-install-scripts] [--no-load] [--strict] [-- test command]
+               [--runs 5] [--jobs 1] [--out DIR] [--npm-cache DIR] [--timeout 5m] [--no-install-scripts] [--no-load] [--strict] [--all-runs] [-- test command]
                markdown report; exit 0 nothing added, 1 added, 2 error, 3 inconclusive
   behaviordiff doctor [--tool-root DIR]  check that this machine can run it; exit 2 if not`
 
@@ -204,6 +204,7 @@ func runCheck(args []string, out, errw io.Writer) int {
 	fs.StringVar(&o.Head, "head", "", "lockfile after the bump (default: the project's package-lock.json or pnpm-lock.yaml)")
 	fs.StringVar(&o.OutDir, "out", "", "directory for traces and report.json (default: a new temp directory)")
 	fs.IntVar(&o.Runs, "runs", 5, "runs per side")
+	fs.BoolVar(&o.AllRuns, "all-runs", false, "do all the runs even when the first 2 per side show nothing new")
 	fs.IntVar(&o.Jobs, "jobs", 1, "runs in parallel; can make time-sensitive tests fail")
 	if err := fs.Parse(args); errors.Is(err, flag.ErrHelp) {
 		return 0

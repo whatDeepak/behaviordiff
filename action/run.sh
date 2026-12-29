@@ -113,6 +113,7 @@ options=()
 [ "${BD_INSTALL_SCRIPTS:-true}" != false ] || options+=(--no-install-scripts)
 [ "${BD_LOAD:-true}" != false ] || options+=(--no-load)
 [ "${BD_STRICT:-false}" != true ] || options+=(--strict)
+[ "${BD_ALL_RUNS:-false}" != true ] || options+=(--all-runs)
 code=0
 "$bd" check --project "$project" --subdir "${BD_SUBDIR:-}" "${from[@]}" --head "$head" --tool-root "$tool" \
   --runs "${BD_RUNS:-5}" --jobs "${BD_JOBS:-1}" --out "$work/out" ${options[@]+"${options[@]}"} -- "${test_command[@]}" >"$report" || code=$?

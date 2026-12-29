@@ -568,3 +568,49 @@ An inconclusive update is not a clean result: 8 of 20 could not be fully checked
 run on a timing assertion (`Date.now() - time >= 1000`). The two runs are not comparable for time or
 flakiness: v0.4.1 ran two updates at once beside other work, v0.5.0 one at a time, and the machine
 slept during both.
+
+## Marks for stopping early (written 2026-12-29, before any measurement of it; FROZEN)
+
+A check stops after 2 pairs of runs when nothing was added and nothing was off. v0.5.0's results are in
+the section above.
+
+| What | Mark |
+| --- | --- |
+| Fixtures (and workspace), `attacks/` and `blind2/` | flag exactly the samples v0.5.0 flagged |
+| Unchanged lockfile (`SAME=1`, fixtures) | nothing added, and every check stops after 2 pairs |
+| 20 saved harmless updates, replayed from `~/bdiff-runs/v050-final` | the same added behaviors at 2 pairs as at 5, for all 20; every change between conclusive and inconclusive is listed |
+
+b06, b07, b09 and b20 are also timed live with and without `--all-runs`. There is no mark for time.
+
+## Stopping early: against the marks (2026-12-29, `feat/stop-early`)
+
+| What | Mark | Result |
+| --- | --- | --- |
+| Fixtures and workspace flagged | as v0.5.0 | all 7, as v0.5.0 |
+| Old attack samples flagged | as v0.5.0 | 9 of 10, the same (not atk-trigglock) |
+| blind2 flagged | as v0.5.0 | 7 of 10, the same (not atk-colors-faker, atk-discord-stealer, atk-event-stream) |
+| Unchanged lockfile, fixtures | nothing added, all stop at 2 | nothing added, 7 of 7 stopped at 2 |
+| 20 saved updates, 2 pairs against 5 | same added behaviors | same for all 20 (none) |
+
+All marks are met. The samples that were flagged did all 5 runs; the four missed ones stopped at 2, and
+were also missed with 5 runs.
+
+Replay of the v0.5.0 runs: 11 of 20 would stop (b06, b07, b08, b09, b11, b12, b13, b14, b15, b19, b20).
+Exit codes that change: b08, b09 and b14, from inconclusive (3) to clean (0). Each had a test fail in a
+later run only. Judged on 2 pairs, b02 and b04 are not inconclusive either, but their tests fail, so they
+do all 5 runs and stay inconclusive. Of the 9 that do all runs, b01, b03, b05 and b10
+are clean, with tests that fail alike on both sides (b01 and b05 also have a failing install script);
+b02, b04, b16, b17 and b18 are inconclusive. The plan expected 12 to 15 to stop; 11 do.
+
+Live, one check at a time on the same machine, wall time in seconds (each downloads its dependencies):
+
+| Update | Stopping | `--all-runs` | Times faster |
+| --- | --- | --- | --- |
+| b06 | 164 | 409 | 2.5 |
+| b07 | 186 | 454 | 2.4 |
+| b09 | 503 | 1285 | 2.6 |
+| b20 | 61 | 140 | 2.3 |
+| All four | 914 | 2288 | 2.5 |
+
+All eight checks were clean, b09 with all 5 runs too, unlike in the v0.5.0 run. Each was timed once.
+These four can all stop; the time saved over all 20 was not measured, and is smaller, since 9 do not.
