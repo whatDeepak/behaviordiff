@@ -261,3 +261,11 @@ In the private test repository, on GitHub-hosted `ubuntu-24.04`, with the Action
 - A real update on a real project: `koajs/koa`'s Dependabot bump of `koa-compose` 4.1.0 to 4.3.1, in a private copy, with the README's workflow pasted unchanged. Passed: nothing added, stopped after 2 of 5 runs, job 293 s. No setting was needed.
 - Bug: the report listed 26 old-only and 26 new-only processes that differ only in a temporary folder name under the project (`/work/coverage/bench-test-XXXXXX`). Only names under `/tmp` are normalized (`internal/facts/normalize.go`), so these fill the report, and a new process given such a path could never be flagged. Not fixed.
 - Seen once: GitHub registered no workflow in the brand-new copy until the pull request was closed and reopened.
+
+## Temporary folder names under the project (2026-12-30)
+
+- Fixed the noise from the `koa` trial: in command arguments, the random end of a folder the trace shows being made with mode 0700 under the project reads `<tmp>`. Rule and limits in `decisions.md`.
+- Tests failed before and pass after. A review found a crash on a folder name that is not UTF-8, nested folders not hidden and matching that was too loose; all three fixed, each with a test.
+- `koa` update again: no "only in some runs" lines, where the released v0.6.0 had 52. Attack samples flagged as before: 9 of 10 old, 7 of 10 blind.
+- `gofmt -l .`, `go vet ./...` and `go test ./...` passed with `BDIFF_TOOL_ROOT` and `BDIFF_PNPM_ROOTS` set; after one last small edit to the matching loop, only `vet` and the `facts` and `check` tests (without the sandbox) were run again.
+- Not done: a release. A change to the normalizer needs a minor version.

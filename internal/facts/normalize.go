@@ -2,6 +2,7 @@ package facts
 
 import (
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -37,6 +38,63 @@ func normKeepTmp(s string) string {
 	s = reHex.ReplaceAllString(s, "<hex>")
 	s = reNum.ReplaceAllString(s, "<n>")
 	return s
+}
+
+// tmpFolders are the temporary folders a trace shows being made under the workspace, where the /tmp
+// rule does not reach, longest path first so that one inside another is still found. Only the random
+// end of such a name is hidden, and only of a folder seen made.
+type tmpFolders []string
+
+// The six characters mkdtemp adds, after at least one of the name's own.
+var reTmpName = regexp.MustCompile(`[^/][A-Za-z0-9]{6}$`)
+
+// add records a folder. The random part follows a "-" or has a digit or a capital in it, so that a
+// folder such as node_modules keeps its name. Six small letters can be random too.
+func (t *tmpFolders) add(dir string) {
+	if !reTmpName.MatchString(dir) {
+		return
+	}
+	if dir[len(dir)-7] != '-' && !strings.ContainsAny(dir[len(dir)-6:], "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ") {
+		return
+	}
+	*t = append(*t, dir)
+	slices.SortStableFunc(*t, func(a, b string) int { return len(b) - len(a) })
+}
+
+// Where a path may start and end inside an argument. A name is any bytes, so no pattern is built
+// from one.
+const (
+	beforePath = "=:;,\"' \t\n("
+	afterPath  = "/:;,\"' \t\n)"
+)
+
+func (t tmpFolders) hide(args []string) []string {
+	out := slices.Clone(args)
+	for i := range out {
+		for _, dir := range t {
+			out[i] = hideName(out[i], dir)
+		}
+	}
+	return out
+}
+
+func hideName(arg, dir string) string {
+	var b strings.Builder
+	done := 0
+	for from := 0; ; {
+		at := strings.Index(arg[from:], dir)
+		if at < 0 {
+			return b.String() + arg[done:]
+		}
+		at += from
+		end := at + len(dir)
+		if (at == 0 || strings.IndexByte(beforePath, arg[at-1]) >= 0) && (end == len(arg) || strings.IndexByte(afterPath, arg[end]) >= 0) {
+			b.WriteString(arg[done:end-6] + "<tmp>")
+			done, from = end, end
+			continue
+		}
+		from = at + 1
+	}
 }
 
 const condMark = "\x00conditions"
