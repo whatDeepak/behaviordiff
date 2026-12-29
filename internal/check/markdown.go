@@ -163,8 +163,11 @@ func Markdown(r Report) string {
 	list(&b, "Only in some old runs (not flagged)", r.UnstableOld)
 	list(&b, "Only in some new runs (not flagged)", r.UnstableNew)
 
+	if r.Runs < r.RunsAsked {
+		fmt.Fprintf(&b, "\nStopped after %d of %d runs per side: nothing new was seen.", r.Runs, r.RunsAsked)
+	}
 	fmt.Fprintf(&b, "\n%d run(s) per side, %d at a time.", r.Runs, r.Jobs)
-	if r.Runs < 5 {
+	if max(r.Runs, r.RunsAsked) < 5 {
 		b.WriteString(" Fewer than 5 runs per side has not been measured.")
 	}
 	b.WriteString("\n\nLimits: only what the tests exercise is seen; writes under the workspace are ignored, " +

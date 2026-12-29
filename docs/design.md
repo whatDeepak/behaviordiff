@@ -8,6 +8,18 @@ A behavior is reported only if every run of the new side did it and no run of th
 are noisy; requiring both keeps noise out of the report. The cost: something that does not happen in
 every run, or looks different in every run, is missed unless it is compared some other way.
 
+## Stopping early
+
+A check stops after 2 runs per side when they show nothing added and nothing wrong: every test run
+exited 0, no reason to be inconclusive, no install-script warning, and, if any package was added or changed, one reached. No
+later run could then add a behavior: it has to be in every new run, the first 2 included, and in no
+old run, and more runs only shrink the one and grow the other. The `*.domain` rule below follows the
+same way. Anything else does all the runs, as `--all-runs` does.
+
+Cost: a test or a load that fails only in a later run is not noticed, and the lists of removed and
+unstable behaviors come from fewer runs. Rejected: stopping after 1 run per side, which is faster
+but notices even less.
+
 ## DNS names that change every run
 
 Data can leave a machine inside the name being looked up, which then differs in every run. So names

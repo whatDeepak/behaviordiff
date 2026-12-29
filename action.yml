@@ -27,6 +27,9 @@ inputs:
     default: "5"
   jobs:
     default: "1"
+  all-runs:
+    description: Do all the runs even when the first 2 per side show nothing new.
+    default: "false"
   install-scripts:
     description: Run the dependencies' install scripts, traced and offline, before the tests.
     default: "true"
@@ -92,6 +95,7 @@ runs:
         BD_PNPM_VERSION: ${{ inputs.pnpm-version }}
         BD_RUNS: ${{ inputs.runs }}
         BD_JOBS: ${{ inputs.jobs }}
+        BD_ALL_RUNS: ${{ inputs.all-runs }}
         BD_INSTALL_SCRIPTS: ${{ inputs.install-scripts }}
         BD_LOAD: ${{ inputs.load }}
         BD_STRICT: ${{ inputs.strict }}

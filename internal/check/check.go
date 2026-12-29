@@ -31,6 +31,8 @@ type Options struct {
 	Jobs   int            // runs in parallel
 	NoLoad bool           // do not load the changed packages after the tests
 	Strict bool           // a failing test run is inconclusive even if it failed before the change too
+	// AllRuns does every run even when the first pairs show nothing new and nothing off.
+	AllRuns bool
 
 	run func(context.Context, runner.Options) (runner.Meta, error) // tests replace it
 }
@@ -41,7 +43,8 @@ type Report struct {
 	Base, Head      string
 	BasePackageJSON string // package.json used with Base ("" means the project's own)
 	HeadPackageJSON string
-	Runs, Jobs      int
+	Runs, Jobs      int // Runs is how many per side were done
+	RunsAsked       int
 	OutDir          string
 	Coverage        Coverage
 	// Warnings are things that limit what was seen without making the result inconclusive.
@@ -50,6 +53,9 @@ type Report struct {
 	// anyway.
 	TestsFailed string
 }
+
+// firstPairs is how many runs per side are looked at before doing the rest.
+const firstPairs = 2
 
 // Exit codes of a check.
 const (
@@ -441,9 +447,11 @@ func checkTree(project, subdir string, files map[string]string) error {
 	return nil
 }
 
-// Run performs all runs and compares them.
+// Run performs the runs and compares them. When the first pairs show nothing added and nothing off,
+// the others are left out: a behavior not in every one of the first new runs and absent from the old
+// ones cannot be flagged later.
 func Run(ctx context.Context, o Options) (Report, error) {
-	rep := Report{Base: o.Base, Head: o.Head, Runs: o.Runs, Jobs: o.Jobs, OutDir: o.OutDir}
+	rep := Report{Base: o.Base, Head: o.Head, Runs: o.Runs, RunsAsked: o.Runs, Jobs: o.Jobs, OutDir: o.OutDir}
 	if o.Runs < 1 || o.Jobs < 1 {
 		return rep, errors.New("--runs and --jobs must be at least 1")
 	}
@@ -511,59 +519,82 @@ func Run(ctx context.Context, o Options) (Report, error) {
 	// Old and new alternate, so both sides run under the same machine load.
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	var (
-		wg    sync.WaitGroup
-		mu    sync.Mutex
-		first error
-		slots = make(chan struct{}, o.Jobs)
-	)
-	for i := 1; i <= o.Runs; i++ {
-		for n, s := range sides {
-			slots <- struct{}{}
-			if ctx.Err() != nil {
-				<-slots
-				continue
-			}
-			ro := o.Runner
-			ro.OutDir = filepath.Join(o.OutDir, s.name, fmt.Sprintf("r%d", i))
-			// Without --npm-cache each side gets its own, so one side's prefetch cannot alter the other's.
-			if ro.NpmCache == "" {
-				ro.NpmCache = filepath.Join(o.OutDir, "npm-cache-"+s.name)
-			}
-			ro.Overlay, ro.Load = s.files, loads[n]
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				defer func() { <-slots }()
-				if _, err := run(ctx, ro); err != nil {
-					mu.Lock()
-					if first == nil {
-						first = fmt.Errorf("run %s: %w", ro.OutDir, err)
-					}
-					mu.Unlock()
-					cancel()
+	// runPairs does the runs of both sides numbered from to to.
+	runPairs := func(from, to int) error {
+		var (
+			wg    sync.WaitGroup
+			mu    sync.Mutex
+			first error
+			slots = make(chan struct{}, o.Jobs)
+		)
+		for i := from; i <= to; i++ {
+			for n, s := range sides {
+				slots <- struct{}{}
+				if ctx.Err() != nil {
+					<-slots
+					continue
 				}
-			}()
+				ro := o.Runner
+				ro.OutDir = filepath.Join(o.OutDir, s.name, fmt.Sprintf("r%d", i))
+				// Without --npm-cache each side gets its own, so one side's prefetch cannot alter the other's.
+				if ro.NpmCache == "" {
+					ro.NpmCache = filepath.Join(o.OutDir, "npm-cache-"+s.name)
+				}
+				ro.Overlay, ro.Load = s.files, loads[n]
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					defer func() { <-slots }()
+					if _, err := run(ctx, ro); err != nil {
+						mu.Lock()
+						if first == nil {
+							first = fmt.Errorf("run %s: %w", ro.OutDir, err)
+						}
+						mu.Unlock()
+						cancel()
+					}
+				}()
+			}
 		}
-	}
-	wg.Wait()
-	if first != nil {
-		return rep, first
-	}
-	if err := ctx.Err(); err != nil {
-		return rep, err
+		wg.Wait()
+		if first != nil {
+			return first
+		}
+		return ctx.Err()
 	}
 
+	done := 0
+	if !o.AllRuns && o.Runs > firstPairs {
+		if err := runPairs(1, firstPairs); err != nil {
+			return rep, err
+		}
+		early, quiet, err := judge(rep, o, firstPairs)
+		if err != nil || quiet {
+			return early, err
+		}
+		done = firstPairs
+	}
+	if err := runPairs(done+1, o.Runs); err != nil {
+		return rep, err
+	}
+	rep, _, err = judge(rep, o, o.Runs)
+	return rep, err
+}
+
+// judge compares the first pairs runs of each side and completes rep with the outcome. quiet says that
+// nothing was added and nothing was off: no failing test, no reason to be inconclusive, no warning.
+func judge(rep Report, o Options, pairs int) (_ Report, quiet bool, _ error) {
+	rep.Runs = pairs
 	var all [2][][]facts.Fact
 	var reasons, opened, onLoad []string
 	failures := map[installFailure]*seenFailure{}
 	var tests [2][]testRun
-	for n, s := range sides {
-		for i := 1; i <= o.Runs; i++ {
-			dir := filepath.Join(o.OutDir, s.name, fmt.Sprintf("r%d", i))
+	for n, side := range []string{"old", "new"} {
+		for i := 1; i <= pairs; i++ {
+			dir := filepath.Join(o.OutDir, side, fmt.Sprintf("r%d", i))
 			fs, ev, loaded, failed, exit, reason, err := loadRun(dir)
 			if err != nil {
-				return rep, err
+				return rep, false, err
 			}
 			all[n] = append(all[n], fs)
 			for f, r := range failed {
@@ -575,7 +606,7 @@ func Run(ctx context.Context, o Options) (Report, error) {
 				failures[f].rewritten = failures[f].rewritten || r.rewritten
 			}
 			tests[n] = append(tests[n], readTestRun(dir, exit, ev))
-			if s.name == "new" {
+			if side == "new" {
 				opened = append(opened, facts.Opened(ev, sandbox.WorkDir)...)
 				onLoad = append(onLoad, facts.Looked(loaded, "/bdiff-loaded")...)
 				for _, k := range facts.Looked(loaded, "/bdiff-hung") {
@@ -597,8 +628,11 @@ func Run(ctx context.Context, o Options) (Report, error) {
 			rep.Coverage.Loaded = append(rep.Coverage.Loaded, k)
 		}
 	}
-	warnings, more := judgeFailures(failures, rep.Coverage, o.Runner.Subdir, 2*o.Runs)
+	warnings, more := judgeFailures(failures, rep.Coverage, o.Runner.Subdir, 2*pairs)
 	rep.Warnings, reasons = warnings, append(reasons, more...)
 	rep.Reasons, rep.Inconclusive = reasons, len(reasons) > 0 || rep.Coverage.notExercised()
-	return rep, nil
+	failed := func(r testRun) bool { return r.exit != 0 }
+	quiet = len(rep.Added) == 0 && !rep.Inconclusive && len(rep.Warnings) == 0 &&
+		!slices.ContainsFunc(tests[0], failed) && !slices.ContainsFunc(tests[1], failed)
+	return rep, quiet, nil
 }
