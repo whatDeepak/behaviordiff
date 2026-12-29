@@ -61,6 +61,13 @@ they are, as are worker threads, processes the package starts and `util.promisif
 The cost: a time limit or a wait set with `setTimeout` ends early, which can stop an operation that
 would have finished, and a callback that checks the time passed may now do nothing.
 
+Some code acts only on a machine in a certain place. So once everything has been loaded, it is all loaded again with
+`TZ=Europe/Moscow` and `LANG=ru_RU.UTF-8`, on both sides; facts are a set, so what happens both times is
+one fact. This is shaped by a known sample (a region-gated payload), not by a survey of what such code
+checks. Node's own ICU carries the time zone data, so the sandbox needs nothing more. The test run is not
+changed. Limits: one zone and language; `LC_ALL` is not set; the second load sees what the first left in
+the fake home and `/tmp`; the load phase takes about twice as long within the same `--timeout`.
+
 ## Tests that already fail
 
 Many real projects have a test that fails in the sandbox whatever the dependencies are. If every run on

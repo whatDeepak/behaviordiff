@@ -230,3 +230,55 @@ func TestDelayedCodeRunsOnLoad(t *testing.T) {
 		t.Errorf("added %v, want %v; reasons %v", rep.Added, want, rep.Reasons)
 	}
 }
+
+// Changed packages are also loaded as a machine in another time zone and language.
+func TestPackagesAreLoadedAsAnotherMachineToo(t *testing.T) {
+	tool := os.Getenv("BDIFF_TOOL_ROOT")
+	if tool == "" {
+		t.Skip("BDIFF_TOOL_ROOT not set")
+	}
+	dir := t.TempDir()
+	// Runs cmd only where both the clock and Intl say Moscow and the language is Russian.
+	gated := func(cmd string) string {
+		return `const o = Intl.DateTimeFormat().resolvedOptions();
+			if (new Date(0).getTimezoneOffset() === -180 && o.timeZone === 'Europe/Moscow' && o.locale === 'ru-RU' &&
+				process.env.LANG === 'ru_RU.UTF-8') execFileSync('` + cmd + `');`
+	}
+	const cjs = `const {execFileSync} = require('child_process');`
+	side := func(name, version string, code map[string]string) string {
+		manifest := func(pkgName, rest string) string {
+			return `{"name":"` + pkgName + `","version":"` + version + `"` + rest + `}`
+		}
+		return lockSide(t, dir, name, map[string]pkg{
+			"required": {"package.json": manifest("required", ""), "index.js": code["required"]},
+			"imported": {"package.json": manifest("imported", `,"type":"module","exports":{"import":"./m.js"}`), "m.js": code["imported"]},
+			"cli":      {"package.json": manifest("cli", `,"bin":{"cli":"c.js"}`), "c.js": "#!/usr/bin/env node\n" + code["cli"]},
+		})
+	}
+	old := side("old", "1.0.0", nil)
+	new := side("new", "1.0.1", map[string]string{
+		// The first load is still the sandbox's own machine.
+		"required": cjs + gated("id") + `if (process.env.LANG === 'C.UTF-8') execFileSync('arch');`,
+		"imported": `import {execFileSync} from 'child_process';` + gated("whoami"),
+		"cli":      `if (require.main === module) {` + cjs + gated("uname") + `}`,
+	})
+	rep, err := Run(context.Background(), Options{
+		Runner: runner.Options{ProjectRoot: filepath.Join(dir, "new"), ToolRoot: tool, TestCmd: []string{"node", "-e", "0"}},
+		Base:   old, Head: new, OutDir: filepath.Join(t.TempDir(), "out"), Runs: 1, Jobs: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []facts.Fact{
+		{Type: facts.ProcessExec, Value: "arch", Phase: facts.PhaseLoad},
+		{Type: facts.ProcessExec, Value: "id", Phase: facts.PhaseLoad},
+		{Type: facts.ProcessExec, Value: "uname", Phase: facts.PhaseLoad},
+		{Type: facts.ProcessExec, Value: "whoami", Phase: facts.PhaseLoad},
+	}
+	if !slices.Equal(rep.Added, want) || rep.Inconclusive {
+		t.Errorf("added %v, want %v; reasons %v", rep.Added, want, rep.Reasons)
+	}
+	if loaded := []string{"node_modules/cli", "node_modules/imported", "node_modules/required"}; !slices.Equal(rep.Coverage.Loaded, loaded) {
+		t.Errorf("loaded %v, want %v", rep.Coverage.Loaded, loaded)
+	}
+}
