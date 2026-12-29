@@ -276,3 +276,17 @@ In the private test repository, on GitHub-hosted `ubuntu-24.04`, with the Action
 - The attack-sample rows now read v0.7.0; the harmless-update and injected-behavior rows were not measured again and keep v0.6.0.
 - `gofmt -l .`, `go vet ./...` and `go test ./...` passed, with `BDIFF_TOOL_ROOT` and `BDIFF_PNPM_ROOTS` set.
 - Not done: the tag, and the install script, Docker image and `go install` tests of the published release.
+
+## The published v0.7.0 files (2026-12-30)
+
+After the tag, the release run succeeded. Each published way of running it was tried on one machine
+(WSL2, Docker Desktop 27.4.0), with the repository's inert fixtures:
+
+- `install.sh` from the tag, into a temporary folder, and `go install ...@v0.7.0`: both report `v0.7.0`,
+  flag the `fx-exec` update (exit 1) and pass the unchanged lockfile after 2 runs (exit 0). Run with
+  `--tool-root`, because the system npm there is 9.2.0, which `doctor` rejects.
+- The image `ghcr.io/whatdeepak/behaviordiff:v0.7.0` with the tag's `seccomp.json`: the README command,
+  run from PowerShell, flags `fx-exec`. The checks of `scripts/docker-test.sh`, split over three
+  containers with no network, all gave the expected exit codes.
+- `docker-test.sh` was not run before tagging, as `release.yml` asks; this was after.
+- Not tried: a pnpm project, the Action at `v0.7.0`, and the folder name fix itself on the published files.
