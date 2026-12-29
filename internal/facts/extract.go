@@ -91,6 +91,7 @@ func Extract(events []Event, o Options) []Fact {
 		}
 	}
 	cwd := cwds{}
+	var made tmpFolders
 	home := strings.TrimSuffix(o.Home, "/")
 
 	rel := func(p string) string { // path as it should appear in a fact
@@ -199,7 +200,7 @@ func Extract(events []Event, o Options) []Fact {
 			}
 			v := path.Base(name)
 			if len(q) > 2 { // q[0] is the path, q[1] is argv0
-				for _, a := range NormArgs(q[2:]) {
+				for _, a := range NormArgs(made.hide(q[2:])) {
 					v += " " + a
 				}
 			}
@@ -244,6 +245,13 @@ func Extract(events []Event, o Options) []Fact {
 			for _, a := range pathArgs(e.Args) {
 				if p, ok := resolve(e, a); ok {
 					write(p)
+				}
+			}
+		case "mkdir", "mkdirat":
+			// mkdtemp makes its folder with mode 0700 and a path that goes into argv only afterwards.
+			if a := pathArgs(e.Args); e.Ret == "0" && len(a) > 0 && strings.HasSuffix(e.Args, ", 0700") {
+				if p, ok := cwd.resolve(e.PID, a[0]); ok && o.Work != "" && strings.HasPrefix(p, o.Work+"/") {
+					made.add(p)
 				}
 			}
 		case "symlink", "symlinkat":

@@ -315,3 +315,49 @@ func TestNormArgsPnpmFolders(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+// A temporary folder made under the project has a different name in every run. Koa's tests make
+// theirs and pass them to the programs they start.
+func TestWorkTmpFolderNames(t *testing.T) {
+	fs := extract(t, `1 mkdir("/work/old/coverage/bench-test-gkjYbY", 0700) = 0
+1 mkdirat(AT_FDCWD</work/old>, "cpu-Ab12cd", 0700) = 0
+1 mkdir("/work/old/coverage/plain-Zz99zz", 0777) = 0
+1 mkdir("/work/old/node_modules", 0700) = 0
+1 mkdir("/work/old/coverage/bench-test-tgfxpd", 0700) = 0
+1 mkdir("/work/old/coverage/gone-Qw34er", 0700) = -1 EEXIST (File exists)
+2 execve("/usr/bin/node", ["node", "--dir", "/work/old/coverage/bench-test-gkjYbY", "--out=/work/old/coverage/bench-test-gkjYbY/a.js"], 0x1 /* 8 vars */) = 0
+3 execve("/usr/bin/sh", ["sh", "/work/old/cpu-Ab12cd", "/work/old/cpu-Ab12cdX"], 0x1 /* 8 vars */) = 0
+5 execve("/usr/bin/ls", ["ls", "/work/old/coverage/bench-test-tgfxpd"], 0x1 /* 8 vars */) = 0
+4 execve("/usr/bin/id", ["id", "/work/old/coverage/plain-Zz99zz", "/work/old/node_modules", "/work/old/coverage/gone-Qw34er"], 0x1 /* 8 vars */) = 0
+`)
+	for _, want := range []string{
+		"node --dir /work/old/coverage/bench-test-<tmp> --out=/work/old/coverage/bench-test-<tmp>/a.js",
+		"sh /work/old/cpu-<tmp> /work/old/cpu-Ab12cdX",
+		"ls /work/old/coverage/bench-test-<tmp>",
+		"id /work/old/coverage/plain-Zz99zz /work/old/node_modules /work/old/coverage/gone-Qw34er",
+	} {
+		if !has(fs, ProcessExec, want) {
+			t.Errorf("missing %q in %v", want, fs)
+		}
+	}
+}
+
+// A name is any bytes, a temporary folder may sit inside another, and only the folder itself is
+// hidden: not a file whose name starts like it, nor the same text inside a longer path.
+func TestWorkTmpFolderEdges(t *testing.T) {
+	fs := extract(t, `1 mkdir("/work/\377-abc123", 0700) = 0
+1 mkdir("/work/a-Outer1", 0700) = 0
+1 mkdir("/work/a-Outer1/b-Inner2", 0700) = 0
+1 mkdir("/work/step-inject", 0700) = 0
+2 execve("/usr/bin/node", ["node", "/work/a-Outer1/b-Inner2/x.js", "PATH=/work/a-Outer1:/usr/bin"], 0x1 /* 8 vars */) = 0
+3 execve("/usr/bin/sh", ["sh", "/work/step-inject.js", "/mnt/work/step-inject", "/work/step-inject"], 0x1 /* 8 vars */) = 0
+`)
+	for _, want := range []string{
+		"node /work/a-<tmp>/b-<tmp>/x.js PATH=/work/a-<tmp>:/usr/bin",
+		"sh /work/step-inject.js /mnt/work/step-inject /work/step-<tmp>",
+	} {
+		if !has(fs, ProcessExec, want) {
+			t.Errorf("missing %q in %v", want, fs)
+		}
+	}
+}
