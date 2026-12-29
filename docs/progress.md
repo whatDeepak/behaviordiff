@@ -269,3 +269,10 @@ In the private test repository, on GitHub-hosted `ubuntu-24.04`, with the Action
 - `koa` update again: no "only in some runs" lines, where the released v0.6.0 had 52. Attack samples flagged as before: 9 of 10 old, 7 of 10 blind.
 - `gofmt -l .`, `go vet ./...` and `go test ./...` passed with `BDIFF_TOOL_ROOT` and `BDIFF_PNPM_ROOTS` set; after one last small edit to the matching loop, only `vet` and the `facts` and `check` tests (without the sandbox) were run again.
 - Not done: a release. A change to the normalizer needs a minor version.
+
+## v0.7.0 release notes (2026-12-30)
+
+- Notes in `releases/v0.7.0.md`, README pins and measured table, roadmap. No code change.
+- The attack-sample rows now read v0.7.0; the harmless-update and injected-behavior rows were not measured again and keep v0.6.0.
+- `gofmt -l .`, `go vet ./...` and `go test ./...` passed, with `BDIFF_TOOL_ROOT` and `BDIFF_PNPM_ROOTS` set.
+- Not done: the tag, and the install script, Docker image and `go install` tests of the published release.
