@@ -204,3 +204,9 @@
 
 - `fixtures/blind2/` (10 samples by a separate agent), both safety tests cover it, `scripts/measure.sh`.
 - Marks and the v0.4.1 baseline in `measurements.md`. No detector code changed.
+
+## v0.5: new files under /tmp are reported (2026-12-28)
+
+- Writes under `/tmp` are facts with their names kept. npm's compile cache is off in the sandbox, and the loader's own link and `load.mjs` are left out.
+- Saved traces of the 20 harmless updates, replayed: no added fact. Those traces predate the compile cache setting, so their noise with it on was not measured.
+- Not measured: detection on the blind samples.

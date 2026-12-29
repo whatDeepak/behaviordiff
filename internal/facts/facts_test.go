@@ -3,6 +3,7 @@ package facts
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -87,6 +88,7 @@ func TestFileFacts(t *testing.T) {
 		{Type: PersistenceWrite, Value: "$HOME/.bashrc"},
 		{Type: FileWriteOutside, Value: "$HOME/.cache/thing"},
 		{Type: FileWriteOutside, Value: "/var/lib/evil"},
+		{Type: FileWriteOutside, Value: "/tmp/foo"},
 	}
 	if len(fs) != len(want) {
 		t.Fatalf("%v", fs)
@@ -95,6 +97,63 @@ func TestFileFacts(t *testing.T) {
 		if !has(fs, w.Type, w.Value) {
 			t.Errorf("missing %v in %v", w, fs)
 		}
+	}
+}
+
+// A new file under /tmp keeps its name: two sides that each wrote /tmp/<tmp> would cancel out.
+func TestTmpWritesKeepTheName(t *testing.T) {
+	fs := extract(t, `1 openat(AT_FDCWD, "/tmp/.cache-id", O_WRONLY|O_CREAT, 0666) = 3
+1 openat(AT_FDCWD, "/tmp/d/run-1234567.sh", O_WRONLY|O_CREAT, 0666) = 3
+1 openat(AT_FDCWD, "/tmp/read-only", O_RDONLY) = 3
+1 execve("/usr/bin/sh", ["sh", "/tmp/.cache-id"], 0x1 /* 8 vars */) = 0
+`)
+	want := []Fact{
+		{Type: FileWriteOutside, Value: "/tmp/.cache-id"},
+		{Type: FileWriteOutside, Value: "/tmp/d/run-<n>.sh"},
+		{Type: ProcessExec, Value: "sh /tmp/<tmp>"},
+	}
+	if len(fs) != len(want) {
+		t.Fatalf("%v", fs)
+	}
+	for _, w := range want {
+		if !has(fs, w.Type, w.Value) {
+			t.Errorf("missing %v in %v", w, fs)
+		}
+	}
+}
+
+// Only what the loader writes before the package's code runs is left out, not the folder or the name.
+func TestTheLoadersOwnScratchFilesAreNotFacts(t *testing.T) {
+	ev, err := ParseTrace(strings.NewReader(`10 execve("/t/node", ["/t/node", "/bdiff/load/load.js"], 0x1 /* 8 vars */) = 0
+10 clone(child_stack=NULL, flags=SIGCHLD) = 11
+11 execve("/t/node", ["/t/node", "/bdiff/load/load.js", "--require", "node_modules/x"], 0x1 /* 8 vars */) = 0
+11 symlink("/work/node_modules/x", "/tmp/bdiff-load-Ab12Cd/node_modules/bdiff-loaded-package") = 0
+11 openat(AT_FDCWD, "/tmp/bdiff-load-Ab12Cd/load.mjs", O_WRONLY|O_CREAT|O_TRUNC, 0666) = 3
+11 openat(AT_FDCWD, "/tmp/bdiff-load-Ab12Cd/load.mjs", O_WRONLY|O_APPEND) = 3
+11 openat(AT_FDCWD, "/tmp/bdiff-load-Ab12Cd/payload", O_WRONLY|O_CREAT, 0666) = 3
+11 openat(AT_FDCWD, "/tmp/bdiff-load-zzzzzz/load.mjs", O_WRONLY|O_CREAT, 0666) = 3
+10 clone(child_stack=NULL, flags=SIGCHLD) = 12
+12 execve("/t/node", ["/t/node", "/bdiff/load/load.js", "--bin", "/work/b.js", "node_modules/x"], 0x1 /* 8 vars */) = 0
+12 symlink("/work/y", "/tmp/bdiff-load-qqqqqq/node_modules/bdiff-loaded-package") = 0
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs := Extract(WithoutSpawns(ev, "/bdiff/load/load.js"), opt)
+	var got []string
+	for _, f := range fs {
+		if f.Type == FileWriteOutside {
+			got = append(got, f.Value)
+		}
+	}
+	want := []string{
+		"/tmp/bdiff-load-Ab12Cd/load.mjs", // the second open, which is not the loader's
+		"/tmp/bdiff-load-Ab12Cd/payload",
+		"/tmp/bdiff-load-qqqqqq/node_modules/bdiff-loaded-package", // a command makes no such link
+		"/tmp/bdiff-load-zzzzzz/load.mjs",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
 	}
 }
 
@@ -147,6 +206,8 @@ func TestDay2Traces(t *testing.T) {
 	} {
 		added, _ := Diff(get(fx+"-new"), base)
 		_ = added
+		// npm's compile cache has names that differ each run; only a set of runs tells them apart.
+		added = slices.DeleteFunc(added, func(f Fact) bool { return strings.HasPrefix(f.Value, "/tmp/node-compile-cache/") })
 		if len(added) != len(want) {
 			t.Errorf("%s: got %v want %v", fx, added, want)
 			continue

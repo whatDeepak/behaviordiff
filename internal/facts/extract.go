@@ -125,7 +125,11 @@ func Extract(events []Event, o Options) []Fact {
 				return
 			}
 		}
-		for _, pre := range []string{o.Work, "/tmp", "/dev", "/proc", "/sys"} {
+		if strings.HasPrefix(p, "/tmp/") {
+			add(FileWriteOutside, normKeepTmp(p))
+			return
+		}
+		for _, pre := range []string{o.Work, "/dev", "/proc", "/sys"} {
 			if pre != "" && (p == pre || strings.HasPrefix(p, pre+"/")) {
 				return
 			}

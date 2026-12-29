@@ -311,6 +311,8 @@ func Run(ctx context.Context, o Options) (Meta, error) {
 		// These outrank the .npmrc of any folder the tests run npm in, where one could otherwise
 		// stop scripts from running while npm reports success.
 		"npm_config_script_shell": "/bin/sh", "npm_config_ignore_scripts": "false", "npm_config_usage": "false",
+		// Else npm fills /tmp with hundreds of cache files with random names, which would be facts.
+		"NODE_DISABLE_COMPILE_CACHE": "1",
 	}
 	for k, v := range inst.env {
 		env[k] = v

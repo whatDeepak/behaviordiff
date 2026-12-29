@@ -26,7 +26,12 @@ var (
 
 // Norm applies the string rules to one argument or path.
 func Norm(s string) string {
-	s = reTmp.ReplaceAllString(s, "/tmp/<tmp>")
+	return normKeepTmp(reTmp.ReplaceAllString(s, "/tmp/<tmp>"))
+}
+
+// normKeepTmp is Norm without the /tmp rule, for a file written under /tmp: with it, a new file
+// there would cancel out against any file the old side wrote.
+func normKeepTmp(s string) string {
 	s = reCanary.ReplaceAllString(s, "CANARY-<tok>")
 	s = reNpmLog.ReplaceAllString(s, "<ts>")
 	s = reHex.ReplaceAllString(s, "<hex>")

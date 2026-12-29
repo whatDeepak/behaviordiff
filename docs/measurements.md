@@ -499,3 +499,18 @@ lockfiles in a sandbox with strace) but none of its limits. Every file was read 
 
 The safety test for the samples reported a guarded file with no `require` call as acting before its
 guard. The test was fixed; the sample is as written.
+
+## v0.5 step 1: new files under /tmp (2026-12-28)
+
+`scripts/measure.sh`, 5 runs per side.
+
+| Set | v0.4.1 | Step 1 | Newly flagged |
+| --- | --- | --- | --- |
+| blind2 | 6 of 10 | 7 of 10 | atk-polyfill-io |
+| Old attack samples | 5 of 10 | 7 of 10 | atk-selfclean, atk-timebomb |
+| Fixtures and workspace | all | all | |
+| Same lockfile | nothing | nothing | |
+
+The 20 harmless updates have not been run live with step 1. A replay of saved traces through the new
+rules added no facts (18 of them without install and load traces). They are run on the final code.
+The sample run predates one later change, which moves where the loader writes `load.mjs`.

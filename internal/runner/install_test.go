@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/whatDeepak/behaviordiff/internal/facts"
 	"github.com/whatDeepak/behaviordiff/internal/sandbox"
 )
 
@@ -77,6 +79,28 @@ func TestProjectSettingsCannotSkipInstallScripts(t *testing.T) {
 				t.Errorf("the script was skipped without a word:\n%s", out)
 			}
 		})
+	}
+}
+
+// Files under /tmp are reported, so npm and Node must not leave their own there in every run.
+func TestOnlyTheProjectWritesUnderTmp(t *testing.T) {
+	dir, _ := runProject(t, []string{"npm", "test"}, map[string]string{
+		"package.json": `{"name":"p","version":"1.0.0","dependencies":{"dep":"file:dep"},"scripts":{"test":"node -e \"require('module').enableCompileCache?.(); require('fs').writeFileSync('/tmp/mine', 'x')\""}}`,
+	})
+	for name, want := range map[string][]string{"trace.txt": {"/tmp/mine"}, "trace-install.txt": nil} {
+		events, err := facts.ParseTrace(strings.NewReader(output(t, dir, name)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, f := range facts.Extract(events, facts.Options{Home: sandbox.HomeDir, Work: sandbox.WorkDir}) {
+			if strings.HasPrefix(f.Value, "/tmp/") && f.Type == facts.FileWriteOutside {
+				got = append(got, f.Value)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: %d files under /tmp %v, want %v", name, len(got), got[:min(len(got), 5)], want)
+		}
 	}
 }
 
