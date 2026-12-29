@@ -2,7 +2,7 @@
 
 **See what a dependency update actually does.** behaviordiff runs your project's own tests under the old lockfile and the new one, in an offline sandbox, and reports only the behaviors the update **added**: processes started, hosts looked up or connected to, secrets read, files written outside the project.
 
-**Preview (v0.6).** It helps a person review an update. It is not a malware detector: a clean result means "nothing new was seen", not "safe". Linux (or [Docker Desktop](#run-it-with-docker) on Windows), npm and [pnpm](#pnpm). Read [Limits](#limits) first.
+**Preview (v0.7).** It helps a person review an update. It is not a malware detector: a clean result means "nothing new was seen", not "safe". Linux (or [Docker Desktop](#run-it-with-docker) on Windows), npm and [pnpm](#pnpm). Read [Limits](#limits) first.
 
 ## Demo
 
@@ -30,12 +30,12 @@ After under a minute (the report, shortened), with exit code 1:
 Needs x86_64 Linux (or WSL2), `bwrap` 0.8 or later, `strace`, git, and Node with npm 11.10 or later. A pnpm project also needs [pnpm](#pnpm) in the same Node.
 
 ```
-curl -fsSL https://raw.githubusercontent.com/whatDeepak/behaviordiff/v0.6.0/install.sh | BEHAVIORDIFF_VERSION=v0.6.0 sh
+curl -fsSL https://raw.githubusercontent.com/whatDeepak/behaviordiff/v0.7.0/install.sh | BEHAVIORDIFF_VERSION=v0.7.0 sh
 behaviordiff doctor          # says what this machine is missing, and changes nothing
 behaviordiff check --base-ref main
 ```
 
-The script installs to `~/.local/bin` and checks the download against the release's checksum, which finds a broken download, not a tampered release. To build it yourself instead (Go 1.22): `go install github.com/whatDeepak/behaviordiff/cmd/behaviordiff@v0.6.0`.
+The script installs to `~/.local/bin` and checks the download against the release's checksum, which finds a broken download, not a tampered release. To build it yourself instead (Go 1.22): `go install github.com/whatDeepak/behaviordiff/cmd/behaviordiff@v0.7.0`.
 
 ## Run it with Docker
 
@@ -44,8 +44,8 @@ For Windows. **npm projects only. Works on Docker Desktop for Windows (x86_64) o
 In PowerShell, from your project's folder (a git repository). The first line downloads the system-call filter the container needs:
 
 ```powershell
-Invoke-WebRequest https://raw.githubusercontent.com/whatDeepak/behaviordiff/v0.6.0/docker/seccomp.json -OutFile $env:TEMP\behaviordiff-seccomp.json
-docker run --rm --security-opt seccomp=$env:TEMP\behaviordiff-seccomp.json --security-opt systempaths=unconfined -v "${PWD}:/work/project:ro" ghcr.io/whatdeepak/behaviordiff:v0.6.0 check --base-ref main
+Invoke-WebRequest https://raw.githubusercontent.com/whatDeepak/behaviordiff/v0.7.0/docker/seccomp.json -OutFile $env:TEMP\behaviordiff-seccomp.json
+docker run --rm --security-opt seccomp=$env:TEMP\behaviordiff-seccomp.json --security-opt systempaths=unconfined -v "${PWD}:/work/project:ro" ghcr.io/whatdeepak/behaviordiff:v0.7.0 check --base-ref main
 ```
 
 The report is printed; redirect it to keep it. The project is mounted read-only, and the runs stay inside the container, which is removed afterwards. Put a different test command after `--`. When nothing is new and nothing is wrong, it [stops early](#runs) and takes about as long as four runs of your tests plus two downloads of the dependencies, plus the time to load the changed packages; otherwise ten runs. koa, with 565 tests, took 12 minutes on an earlier version.
@@ -86,7 +86,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: whatDeepak/behaviordiff@v0.6.0
+      - uses: whatDeepak/behaviordiff@v0.7.0
 ```
 
 It reads the old lockfile and `package.json` from the base commit, runs the pull request's scripts and tests against both sets of dependencies, writes the report to the job summary and one pull request comment, and fails the job when behavior was added or the result is inconclusive. One case only warns by default: the result is inconclusive solely because neither the tests nor loading reached any new or changed package, which happens with development-only updates. So such a change does not block the pull request. Set `fail-on-not-exercised: "true"` to block it. A package that was only loaded counts as reached, so this setting does not require the tests to use it. Neither setting checks each package: if even one changed package is reached, the others are only listed in the report. Changed packages are also loaded (`load: "false"` turns that off), and `strict: "true"` is `--strict`. Dependencies' install scripts such as `postinstall` run in the sandbox before the tests, traced and offline, so a script that needs a download fails. That makes the result inconclusive, except when neither the script's package nor any code it opened changed and it failed the same way on both sides: then it is only a warning, and what the script does after failing is not seen. `install-scripts: "false"` (`--no-install-scripts`) leaves them out. The run waits for processes a script leaves behind. What scripts did is compared separately from what the tests did and marked `(install script)` in the report; running a script does not count as opening the package. A script that finds the fake `.npmrc` through `npm_config_userconfig` is not seen. A script that changes `package.json` or `.npmrc` makes the result inconclusive; other files it rewrites, such as test files, are not checked. For a pnpm project the action installs pnpm itself, 10 if `package.json` names a pnpm 10 and 12 otherwise, or what `pnpm-version` says, and the test command is `pnpm test`. Inputs: `project`, `subdir`, `test-command`, `pnpm-version`, `runs`, `jobs`, `all-runs`, `comment`, `fail-on-findings` and others in `action.yml`. `.github/workflows/demo.yml` runs it on a fixture.
@@ -98,7 +98,7 @@ It reads the old lockfile and `package.json` from the base commit, runs the pull
 
 ## Measured
 
-Current status, results and what comes next are in the release notes: [v0.6.0](docs/releases/v0.6.0.md).
+Current status, results and what comes next are in the release notes: [v0.7.0](docs/releases/v0.7.0.md).
 
 Measured on one machine (WSL2). The marks were written down before measuring; how, and every miss, is in [docs/measurements.md](docs/measurements.md).
 
@@ -106,8 +106,8 @@ Measured on one machine (WSL2). The marks were written down before measuring; ho
 | --- | --- | --- | --- |
 | Real updates flagged by mistake (20, from 7 projects) | 0 of 20 (15 conclusive, 5 inconclusive); not blind, see below | at most 2 | v0.6.0, on runs saved with v0.5.0 |
 | Injected behaviors caught (6 fixtures, mine) | 6 of 6 | all | v0.6.0 |
-| Attack-style updates caught (10, written without seeing the detector) | **7 of 10** | at least 6 | v0.6.0 |
-| Older attack-style updates, which v0.5.0 was shaped by (10) | 9 of 10 | at least 8 | v0.6.0 |
+| Attack-style updates caught (10, written without seeing the detector) | **7 of 10** | at least 6 | v0.7.0 |
+| Older attack-style updates, which v0.5.0 was shaped by (10) | 9 of 10 | at least 8 | v0.7.0 |
 | Projects given a yes or no answer (8, 2 runs per side) | 6 of 8 | at least 6 | v0.1.0 |
 
 - The update figure is not a blind result: the first run flagged 3 of 20, and two normalization rules were written after reading those three.
