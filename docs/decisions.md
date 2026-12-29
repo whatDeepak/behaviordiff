@@ -190,3 +190,9 @@ used is not seen.
 - A file written under `/tmp` is a `file_write_outside_workspace` fact with its name kept; canary, timestamp, hex and number rules still apply. Replaces the "ignored under `/tmp`" part of Day 3 rule 9. Example: of the five v0.1.0 attack samples missed, three only write under `/tmp`. Exec arguments keep `/tmp/<tmp>`.
 - `NODE_DISABLE_COMPILE_CACHE=1` in the sandbox. Example: a one-line `npm test` wrote 191 files under `/tmp/node-compile-cache` and its install phase 1049, with random temp names. A path rule for them was rejected: a package could write under it unseen.
 - The loader's first link and first `load.mjs` in `/tmp/bdiff-load-XXXXXX` are left out, by process and order, not by folder name. Example: `symlink(..., "/tmp/bdiff-load-RXVNej/node_modules/bdiff-loaded-package")` in the b06 load trace.
+
+## 2026-12-28 Delayed code runs during loading
+
+- In each loading process `setTimeout` waits at most 100 ms, and the process stays 250 ms after its event loop empties (on `beforeExit`, with the original timer). Example: a sample that on `require` schedules an unref'd 500 ms timer, which never fired. The test run is not changed.
+- Only `setTimeout` (global and `node:timers`). `setInterval`, `timers/promises`, faked dates and catching `process.exit` were left out.
+- Cost: about 250 ms more for each loading process, inside `--timeout`. A time limit set with `setTimeout` now expires early, so what would have followed success can go unseen, on both sides alike.

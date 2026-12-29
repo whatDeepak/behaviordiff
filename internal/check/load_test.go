@@ -181,3 +181,52 @@ func TestChangedPackagesAreLoaded(t *testing.T) {
 		}
 	}
 }
+
+// Code a package schedules for later, when loaded, runs before the loading process ends.
+func TestDelayedCodeRunsOnLoad(t *testing.T) {
+	tool := os.Getenv("BDIFF_TOOL_ROOT")
+	if tool == "" {
+		t.Skip("BDIFF_TOOL_ROOT not set")
+	}
+	dir := t.TempDir()
+	const esm = `,"type":"module","exports":{"import":"./m.js"}`
+	const bin = `,"bin":{"cli":"c.js"}`
+	side := func(name, version string, code map[string]string) string {
+		manifest := func(pkgName, rest string) string {
+			return `{"name":"` + pkgName + `","version":"` + version + `"` + rest + `}`
+		}
+		return lockSide(t, dir, name, map[string]pkg{
+			"unref": {"package.json": manifest("unref", ""), "index.js": code["unref"]},
+			"named": {"package.json": manifest("named", esm), "m.js": code["named"]},
+			"cli":   {"package.json": manifest("cli", bin), "c.js": "#!/usr/bin/env node\n" + code["cli"]},
+			"long":  {"package.json": manifest("long", ""), "index.js": code["long"]},
+		})
+	}
+	old := side("old", "1.0.0", nil)
+	new := side("new", "1.0.1", map[string]string{
+		"unref": `setTimeout(() => require('child_process').execFileSync('id'), 500).unref();`,
+		"named": `import {setTimeout} from 'node:timers'; import {execFileSync} from 'child_process';
+			setTimeout(() => execFileSync('whoami'), 500).unref();`,
+		// Only the command does this, so only running it shows it.
+		"cli": `if (require.main === module) require('timers').setTimeout((cmd) => require('child_process').execFileSync(cmd), 500, 'uname').unref();`,
+		// promisify takes its own route to a timer, which must keep working.
+		"long": `require('util').promisify(setTimeout)(1).then(() =>
+			setTimeout(() => require('child_process').execFileSync('arch'), 60000));`,
+	})
+	rep, err := Run(context.Background(), Options{
+		Runner: runner.Options{ProjectRoot: filepath.Join(dir, "new"), ToolRoot: tool, TestCmd: []string{"node", "-e", "0"}},
+		Base:   old, Head: new, OutDir: filepath.Join(t.TempDir(), "out"), Runs: 1, Jobs: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []facts.Fact{
+		{Type: facts.ProcessExec, Value: "arch", Phase: facts.PhaseLoad},
+		{Type: facts.ProcessExec, Value: "id", Phase: facts.PhaseLoad},
+		{Type: facts.ProcessExec, Value: "uname", Phase: facts.PhaseLoad},
+		{Type: facts.ProcessExec, Value: "whoami", Phase: facts.PhaseLoad},
+	}
+	if !slices.Equal(rep.Added, want) || rep.Inconclusive {
+		t.Errorf("added %v, want %v; reasons %v", rep.Added, want, rep.Reasons)
+	}
+}
