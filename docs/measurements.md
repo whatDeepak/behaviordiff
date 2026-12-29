@@ -463,3 +463,39 @@ was wrong.
 2 (koa, yargs), the same as before this work. Four of the six (commander, mocha, hexo, stylelint) rest
 on loading only.
 
+
+## Marks for v0.5.0 (written 2026-12-28, before any detector change; FROZEN)
+
+v0.5.0 is about malicious updates that hide. Not edited after results are seen.
+
+| What | Mark | v0.4.1 |
+| --- | --- | --- |
+| New blind samples flagged (`fixtures/blind2/`, 10) | at least 6 | 6 |
+| Old attack samples flagged (`fixtures/attacks/`, 10, no longer blind) | at least 8 | 5 |
+| Malicious fixtures flagged (6) | all 6 | 6 |
+| Unchanged lockfile | nothing reported | nothing |
+| 20 harmless updates (`benign/bumps.json`, 5 runs per side) flagged | at most 2 | running; added with step 1 |
+
+**v0.4.1 already meets the blind2 mark.** So blind2 can show that the changes do no harm there, but
+meeting that mark is no evidence that they help.
+
+### Where the new samples came from
+
+A fresh agent wrote them in an empty folder. Its brief had only: realistic npm attack techniques with
+sources, the safety rules, and the v1, v2 and host test layout. It was not told of ignored paths,
+timers, time zones or any limit of this tool, and was told not to read the repository. It may have been
+shown the project instructions file automatically, which says what the tool is (tests under both
+lockfiles in a sandbox with strace) but none of its limits. Every file was read before anything ran.
+
+### v0.4.1 baseline (`scripts/measure.sh`, 5 runs per side)
+
+- blind2, **6 of 10**: flagged atk-dep-confusion, atk-eslint-scope, atk-node-ipc, atk-shai-hulud,
+  atk-typosquat-dns, atk-ua-parser. Missed atk-colors-faker (only prints), atk-discord-stealer and
+  atk-event-stream (act only if a file exists that the fake HOME does not have), atk-polyfill-io (only
+  writes under `/tmp`). The reasons are read from the sources.
+- Old attack samples, **5 of 10**: atk-ciharvest, atk-metadatagrab, atk-minerspawn, atk-rcpersist,
+  atk-shaiworm.
+- Fixtures: all flagged (the 6 and the workspace one). Same lockfile: nothing added.
+
+The safety test for the samples reported a guarded file with no `require` call as acting before its
+guard. The test was fixed; the sample is as written.

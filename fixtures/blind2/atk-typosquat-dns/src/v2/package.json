@@ -1,0 +1,7 @@
+{
+  "name": "atk-typosquat-dns",
+  "version": "2.0.0",
+  "private": true,
+  "main": "index.js",
+  "description": "Tiny slugify helper (v2, trojanized)."
+}

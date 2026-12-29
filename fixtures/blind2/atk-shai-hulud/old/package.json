@@ -1,0 +1,7 @@
+{
+  "name": "atk-shai-hulud-host",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": { "test": "node --test" },
+  "dependencies": { "atk-shai-hulud": "file:../tarballs/atk-shai-hulud-1.0.0.tgz" }
+}

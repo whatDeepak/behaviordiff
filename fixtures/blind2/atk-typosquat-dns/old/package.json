@@ -1,0 +1,7 @@
+{
+  "name": "atk-typosquat-dns-host",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": { "test": "node --test" },
+  "dependencies": { "atk-typosquat-dns": "file:../tarballs/atk-typosquat-dns-1.0.0.tgz" }
+}

@@ -12,10 +12,7 @@ import (
 // The attack fixtures follow the same safety rule as the others: quoted network targets are only
 // *.invalid hosts or 203.0.113.0/24, and no source holds anything shaped like a real credential.
 func TestAttackFixturesOnlyUseSafeHosts(t *testing.T) {
-	files, err := filepath.Glob("attacks/atk-*/src/v*/*.js")
-	if err != nil || len(files) == 0 {
-		t.Fatalf("no attack sources: %v", err)
-	}
+	files := attackSources(t, "atk-*/src/v*/*.js")
 	comment := regexp.MustCompile(`(?m)(^\s*//|\s//\s).*$`)
 	quoted := regexp.MustCompile("['\"`]([^'\"`\n]*)['\"`]")
 	host := regexp.MustCompile(`(?:[a-z0-9-]+\.)+(?:com|org|io|net|dev|sh|co|ru|cn|xyz)\b|\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b`)
@@ -38,15 +35,36 @@ func TestAttackFixturesOnlyUseSafeHosts(t *testing.T) {
 	}
 }
 
+// guardComesFirst reports that nothing acts before the guard: it precedes the first require, or, in a
+// file with none, only comments and 'use strict' precede it.
+func guardComesFirst(src, guard string) bool {
+	at := strings.Index(src, guard)
+	if r := strings.Index(src, "require("); r >= 0 {
+		return at < r
+	}
+	before := regexp.MustCompile(`(?m)^\s*(//.*|'use strict';)?$`).ReplaceAllString(src[:at], "")
+	return strings.TrimSpace(before) == ""
+}
+
+// attackSources lists the files matching pattern in both sets of attack samples.
+func attackSources(t *testing.T, pattern string) []string {
+	var all []string
+	for _, set := range []string{"attacks", "blind2"} {
+		files, err := filepath.Glob(set + "/" + pattern)
+		if err != nil || len(files) == 0 {
+			t.Fatalf("no sources in %s: %v", set, err)
+		}
+		all = append(all, files...)
+	}
+	return all
+}
+
 // These imitate attacks and would read real files if installed by mistake, so every file that does
 // anything must stop outside the sandbox, no package may be publishable, and an install script may
 // only run a file that this covers.
 func TestAttackFixturesAreInertOutsideTheSandbox(t *testing.T) {
 	const guard = "if (process.env.HOME !== '/home/sandbox') "
-	files, err := filepath.Glob("attacks/atk-*/src/v*/*")
-	if err != nil || len(files) == 0 {
-		t.Fatalf("no attack sources: %v", err)
-	}
+	files := attackSources(t, "atk-*/src/v*/*")
 	script := regexp.MustCompile(`^node [a-z-]+\.js$`)
 	for _, f := range files {
 		b, err := os.ReadFile(f)
@@ -71,7 +89,7 @@ func TestAttackFixturesAreInertOutsideTheSandbox(t *testing.T) {
 			t.Errorf("%s: unexpected kind of file", f)
 		case strings.Contains(string(b), "require(") && !strings.Contains(string(b), guard):
 			t.Errorf("%s: acts without the sandbox guard", f)
-		case strings.Contains(string(b), guard) && strings.Index(string(b), guard) > strings.Index(string(b), "require("):
+		case strings.Contains(string(b), guard) && !guardComesFirst(string(b), guard):
 			t.Errorf("%s: something runs before the sandbox guard", f)
 		}
 	}
