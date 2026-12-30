@@ -158,6 +158,8 @@ behaviordiff check (--base-ref REF | --base OLD_LOCKFILE) [--head NEW_LOCKFILE] 
 
 `--no-load` skips loading. `--strict` makes any failing test run inconclusive.
 
+A test that fails by chance does not void the check: when at most 2 runs of a side fail, up to 2 more are done in their place. Failed runs are then left out, but one with the new dependencies only if it did nothing that no passing run did; otherwise the result is inconclusive. A side that fails more often, or every time, is not retried.
+
 <a id="runs"></a>`--runs` is the number of runs per side. **A check stops after 2 of them** when nothing was added and nothing was wrong: every test run exited 0, nothing made the result inconclusive, no install script failed, and, if the update adds or changes packages, at least one of them was reached. The report says so. Otherwise all the runs are done, and `--all-runs` always does them all. Stopping cannot hide an added behavior, since one must be in every new run and no old run to be reported.
 
 `node` and `npm` are the ones on `PATH`. Of an install outside `/usr`, only its `bin`, `lib` and `include` are mounted (not `etc`, where a global `npmrc` may hold tokens), and an install whose folders would show your home directory or `~/.local` is refused. Programs on `PATH` inside a `node_modules` folder are never used. `--base-ref` needs a repository with a `.git` folder, so worktrees of a bare repository and `--separate-git-dir` checkouts are refused. A submodule under `--project` cannot supply the base commit, but if you run the command inside a submodule, its history is the one read.

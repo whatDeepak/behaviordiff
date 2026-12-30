@@ -217,3 +217,20 @@ Koa's tests make `coverage/bench-test-XXXXXX` and pass it to the programs they s
 Rule: in a command's arguments, the last six characters of a folder's name become `<tmp>` when the same trace shows the folder made under the workspace with mode 0700 (what `mkdtemp` does), and the six follow a `-` or hold a digit or a capital. The rest of the path stays. A tidier rule on the name alone was not used: it would hide names that nothing shows to be temporary.
 
 Not covered: a relative mention of the folder, a random name of small letters with no `-` before it, a temporary file (not a folder), and a name from another generator. The path is hidden only where it stands alone or is followed by `/` or a separator. An update can hide the last six characters of a path at which it once made such a folder, whatever is there later; that hides something only if an old run has the same command with `<tmp>` in the same place.
+
+## 2026-12-31 A few failed test runs are replaced
+
+Why: on the second set of updates, 2 of the 4 with no answer were timing tests failing in 1 or 2 of 10 runs.
+
+- At most 2 failed runs of a side are made up, by at most 2 more runs. A side failing more often, or every
+  time, is left as before. Timeouts, and failing install scripts or loading, are not retried. `--strict` turns this off.
+- With as many passing runs as asked for, the failed ones are left out of the comparison and of coverage. Their
+  install failures and unfinished loads still count.
+- A run that timed out is not a passing run. Extra runs that do not make up the number are listed but not compared.
+- A failed new run is left out only if every behavior in it is also in a passing run of either side. Otherwise the
+  result is inconclusive and the behavior is listed. So a test that writes a differently named file each time it
+  runs is never forgiven when it fails.
+- What this gives up: a behavior that shows only by making the tests fail, and is one that a passing run also has,
+  is not noticed.
+- This changes what counts as a complete check, chosen after seeing the second set's results. That set cannot show
+  how often it helps; a new one is needed.

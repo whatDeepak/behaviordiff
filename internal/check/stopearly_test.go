@@ -88,7 +88,7 @@ func TestSomethingAddedOrOffDoesEveryRun(t *testing.T) {
 			}
 		}, ExitAdded},
 		"failing test": {func(_, run string, r *fakeRun) {
-			if run == "r1" {
+			if run == "r1" || run == "r2" || run == "r3" {
 				r.meta = `{"exit_code":1}`
 			}
 		}, ExitInconclusive},
