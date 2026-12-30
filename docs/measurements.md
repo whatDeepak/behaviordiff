@@ -632,3 +632,19 @@ each that change a package's version. The choice leans toward projects the tool 
 The released v0.7.0 is measured first, with 5 runs per side allowed, one update at a time, and may miss
 these marks: they are what the fixes are for. A project whose tests do not run counts as no answer and
 is not swapped out. Every flag is read by hand.
+
+### Result on v0.7.0 (2026-12-31)
+
+Binary built from the `v0.7.0` tag, one update at a time, about 2 hours in all, median near 4 minutes.
+
+| What | Result | Mark |
+| --- | --- | --- |
+| No answer | 4 of 20: c04, c06, c17, c18 | at most 3: **missed** |
+| Flagged | 1 of 20: c01 | at most 2: met |
+| No added behavior | 15 of 20 | |
+
+- c01, TypeScript 6 to 7, read by hand: loading now runs the native `tsc` and `tsgolint` programs. Real new behavior.
+- c04, c06 (`async`): timing tests failed in 1 of 10 and 2 of 10 runs. In the two read, a retry count and a 2 s limit.
+- c17, c18 (`shelljs`): `cmd › set cwd` was read in one run per update and all 10 runs of each failed, old and new. The sandbox puts the
+  project at `/work`, so its parent is `/`; that this is the cause is not confirmed.
+- 7 of the 15 clean answers are for updates where the tests opened no changed package.

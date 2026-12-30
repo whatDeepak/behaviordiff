@@ -290,3 +290,9 @@ After the tag, the release run succeeded. Each published way of running it was t
   containers with no network, all gave the expected exit codes.
 - `docker-test.sh` was not run before tagging, as `release.yml` asks; this was after.
 - Not tried: a pnpm project, the Action at `v0.7.0`, and the folder name fix itself on the published files.
+
+## Second set of updates (2026-12-31)
+
+- 8 new projects cloned with the maintainer's OK; 20 updates and their marks committed before any run.
+- v0.7.0: 4 with no answer (mark 3, missed), 1 flagged (mark 2, met). Causes in `measurements.md`.
+- Next: the maintainer picks what to fix.
