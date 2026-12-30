@@ -614,3 +614,21 @@ Live, one check at a time on the same machine, wall time in seconds (each downlo
 
 All eight checks were clean, b09 with all 5 runs too, unlike in the v0.5.0 run. Each was timed once.
 These four can all stop; the time saved over all 20 was not measured, and is smaller, since 9 do not.
+
+## Marks for a second set of updates (written 2026-12-31, before any run of it; FROZEN)
+
+Why: 8 of the 20 updates in `benign/bumps.json` got no answer from v0.5.0, and fixes chosen on that
+set would be tuned to it. `benign/set2.json` holds 20 other updates from 8 projects not used before.
+
+How they were chosen: projects with a committed `package-lock.json`, bot updates and tests that looked
+able to run offline, judged from GitHub metadata and nothing run; then the newest 2 or 3 bot commits of
+each that change a package's version. The choice leans toward projects the tool can handle.
+
+| What | Mark |
+| --- | --- |
+| Updates with no answer (exit 2 or 3) | at most 3 of 20 |
+| Updates flagged (behavior added) | at most 2 of 20 |
+
+The released v0.7.0 is measured first, with 5 runs per side allowed, one update at a time, and may miss
+these marks: they are what the fixes are for. A project whose tests do not run counts as no answer and
+is not swapped out. Every flag is read by hand.
