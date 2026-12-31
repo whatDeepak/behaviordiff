@@ -11,7 +11,7 @@ import (
 
 const (
 	nodeExec = `1 execve("/usr/bin/node", ["node"], 0x1 /* 1 var */) = 0` + "\n"
-	openDep  = `1 openat(AT_FDCWD, "/work/node_modules/dep/index.js", O_RDONLY) = 3` + "\n"
+	openDep  = `1 openat(AT_FDCWD, "/project/work/node_modules/dep/index.js", O_RDONLY) = 3` + "\n"
 	idExec   = `2 execve("/usr/bin/id", ["id"], 0x1 /* 1 var */) = 0` + "\n"
 	hungLoad = `3 newfstatat(AT_FDCWD, "/bdiff-hung/dep", 0x1, 0) = -1 ENOENT (No such file or directory)` + "\n"
 )

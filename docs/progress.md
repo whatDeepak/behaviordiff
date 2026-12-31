@@ -306,3 +306,11 @@ After the tag, the release run succeeded. Each published way of running it was t
 - Replay: the three saved failed `async` runs did nothing that no passing run did. Rerun with the change (before
   the review fixes): c06 had 1 failed run, replaced, clean; c04 had no failure and stopped after 2 runs, so it
   says nothing about retries. This is the set the rule was chosen on, not proof.
+
+## Project folder in the sandbox (2026-12-31)
+
+- Cause of the `shelljs` failures confirmed: in a throwaway build one folder deeper, all 620 tests passed on both
+  sides of c17 (1 run each). Moved to `/project/work`; a new test failed before and passes after.
+- With the final code c17 and c18 both report no added behavior (5 runs per side; `sleep`'s install script fails on
+  both sides). Attack samples flagged as before: 9 of 10 old, 7 of 10 blind. `gofmt`, `go vet` and the full tests
+  passed. This is the set the cause was found on, so it is not proof for others.

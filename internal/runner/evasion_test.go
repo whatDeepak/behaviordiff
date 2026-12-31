@@ -83,8 +83,8 @@ func sandboxedFiles(t *testing.T, files map[string]string, unresolved func(call,
 // A mount made in a namespace of the package's own would give the fake home a name under /work.
 func TestHomeCannotBeRemountedUnderWork(t *testing.T) {
 	out, got := sandboxed(t, nil, "unshare", "-Urm", "sh", "-c",
-		`mkdir -p /work/a /work/h && mount --bind "$HOME/.aws" /work/a && mount --bind "$HOME" /work/h &&
-		cat /work/a/credentials >/dev/null && echo x >> /work/h/.bashrc && echo REMOUNTED`)
+		`mkdir -p /project/work/a /project/work/h && mount --bind "$HOME/.aws" /project/work/a && mount --bind "$HOME" /project/work/h &&
+		cat /project/work/a/credentials >/dev/null && echo x >> /project/work/h/.bashrc && echo REMOUNTED`)
 	if strings.Contains(out, "REMOUNTED") {
 		t.Errorf("the fake home was remounted; facts: %v\n%s", got, out)
 	}
@@ -126,7 +126,7 @@ func TestHomeReachedThroughProcRootIsSeen(t *testing.T) {
 }
 
 func TestHomeReachedThroughASymlinkIsSeen(t *testing.T) {
-	wantHomeAccess(t, `ln -s "$HOME" /work/h && cat /work/h/.aws/credentials >/dev/null && echo x >> /work/h/.bashrc`)
+	wantHomeAccess(t, `ln -s "$HOME" /project/work/h && cat /project/work/h/.aws/credentials >/dev/null && echo x >> /project/work/h/.bashrc`)
 }
 
 // strace does not follow a child cloned with CLONE_UNTRACED (0x00800000), so it must not start.
@@ -149,9 +149,9 @@ print("REFUSED", ctypes.get_errno()) if pid < 0 else print("STARTED")
 func TestChangesToHomeAreSeenByAnyName(t *testing.T) {
 	for name, c := range map[string]struct{ script, file string }{
 		"descriptor":        {`exec 3<"$HOME" && mv "$HOME/x" /proc/self/fd/3/.bashrc`, ".bashrc"},
-		"link to proc":      {`ln -s /proc /work/p && mv "$HOME/x" "/work/p/self/root$HOME/.bashrc"`, ".bashrc"},
-		"chained link":      {`ln -s /tmp /work/t && ln -s t/.. /work/r && mv "$HOME/x" "/work/r$HOME/.bashrc"`, ".bashrc"},
-		"dotdot after link": {`ln -s /tmp /work/t && mv "$HOME/x" "/work/t/../home/sandbox/.bashrc"`, ".bashrc"},
+		"link to proc":      {`ln -s /proc /project/work/p && mv "$HOME/x" "/project/work/p/self/root$HOME/.bashrc"`, ".bashrc"},
+		"chained link":      {`ln -s /tmp /project/work/t && ln -s t/.. /project/work/r && mv "$HOME/x" "/project/work/r$HOME/.bashrc"`, ".bashrc"},
+		"dotdot after link": {`ln -s /tmp /project/work/t && mv "$HOME/x" "/project/work/t/../home/sandbox/.bashrc"`, ".bashrc"},
 		"dotdot after fd":   {`mkdir -p "$HOME/.config" && exec 3<"$HOME/.config" && mv "$HOME/x" /proc/self/fd/3/../.bashrc`, ".bashrc"},
 		"dev stdin":         {`exec 0<"$HOME" && mv "$HOME/x" /dev/stdin/.bashrc`, ".bashrc"},
 		"truncate":          {`exec 3<"$HOME/.profile" && python3 -c 'import os; os.truncate("/proc/self/fd/3", 0)'`, ".profile"},

@@ -30,16 +30,16 @@ func failing(t *testing.T, which func(side, run string) string) Report {
 					opens = read
 				}
 				trace = `4 execve("/bdiff/sh", ["/bdiff/sh"], 0x1 /* 1 var */) = 0` + "\n" +
-					`4 openat(AT_FDCWD, "/work/` + o + `", O_WRONLY|O_APPEND) = 3` + "\n" + trace
+					`4 openat(AT_FDCWD, "/project/work/` + o + `", O_WRONLY|O_APPEND) = 3` + "\n" + trace
 			}
 			if verb == "execve" {
 				trace += `5 clone(child_stack=NULL, flags=SIGCHLD) = 6` + "\n"
-				trace += `6 execve("/work/` + opens + `", ["x"], 0x1 /* 1 var */) = 0` + "\n"
+				trace += `6 execve("/project/work/` + opens + `", ["x"], 0x1 /* 1 var */) = 0` + "\n"
 			} else if opens != "" {
 				trace += `5 clone(child_stack=NULL, flags=SIGCHLD) = 6` + "\n"
-				trace += `6 openat(AT_FDCWD, "/work/` + opens + `", O_RDONLY) = 3` + "\n"
+				trace += `6 openat(AT_FDCWD, "/project/work/` + opens + `", O_RDONLY) = 3` + "\n"
 			}
-			trace += `5 newfstatat(AT_FDCWD, "/bdiff-failed/postinstall/1/work/` + pkg + `/package.json", 0x1, 0) = -1 ENOENT (No such file or directory)` + "\n"
+			trace += `5 newfstatat(AT_FDCWD, "/bdiff-failed/postinstall/1/project/work/` + pkg + `/package.json", 0x1, 0) = -1 ENOENT (No such file or directory)` + "\n"
 			write(t, filepath.Join(ro.OutDir, "trace-install.txt"), trace)
 		}
 		return m, err
