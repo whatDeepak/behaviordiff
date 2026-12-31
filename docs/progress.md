@@ -323,3 +323,15 @@ After the tag, the release run succeeded. Each published way of running it was t
 - Review found README lines that did not mention retries and two statements that said too much; fixed.
 - c04 and c06 rerun on the released code: both no added behavior after 2 runs per side, no failing test, so no
   retry was exercised. c17 and c18 exit 0 with the `sleep` install warning.
+
+## v0.8.0 published (2026-12-31)
+
+Tag on the merge of the release notes; the release workflow passed.
+
+- Install script into a new folder: v0.8.0; every attack fixture flagged with npm, pnpm 10 and pnpm 12.
+- `go install ...@v0.8.0`: v0.8.0, flags `fx-exec`.
+- Docker image from ghcr: `scripts/docker-test.sh` passed. It also passed on a local build before the tag.
+- Action at v0.8.0, private test repository: the clean update passed (default, npm 12.2.3 on the runner, and
+  `all-runs`; the number of runs of the `all-runs` job was not checked). The planted npm change failed all three
+  jobs and the pnpm 10 one failed its job, each naming what was planted.
+- Not tried: a real project outside the fixtures and these test pull requests.
