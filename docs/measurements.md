@@ -668,3 +668,35 @@ workerpool and asciidoctor.js. The choice leans toward projects the tool can han
 
 The released v0.8.0 is measured, with 5 runs per side allowed, one update at a time. A project whose
 tests do not run counts as no answer and is not swapped out. Every flag is read by hand.
+
+### Result on v0.8.0 (2026-12-31)
+
+Released binary (install script), one update at a time, about 2 h 20 min in all, median near 5 minutes.
+
+| What | Result | Mark |
+| --- | --- | --- |
+| No answer | 6 of 20: d04, d05, d06, d10, d11, d12 | at most 3: **missed** |
+| Flagged | 2 of 20: d01, d16 | at most 2: met |
+| No added behavior | 12 of 20 | |
+
+Flags, read by hand:
+
+- d01 (TypeScript 5.9 to 6.0): **false**. Loading starts `typingsInstaller.js` on both sides; only the
+  cache folder in its arguments differs, `typescript/5.9` against `typescript/6.0`.
+- d16 (`nyc` 15 to 17): real. It starts a `node -e` watchdog process, from the newer `foreground-child` it
+  now depends on.
+
+No answer, grouped by cause (stderr and stdout of the runs read):
+
+- **juice, d04 to d06.** Two tests fetch `http` URLs and fail in all runs on both sides, as the sandbox has no
+  network. Two more expect a result within 1000 ms and fail in some runs, so the failures differ between
+  runs. v0.8.0 replaces no run here: its retry needs a side to fail only now and then, and every run fails.
+- **protobuf.js, d10 to d12.** Every run stops at `Cannot find module 'protobufjs'`. A test loads `cli/`,
+  which needs its own install. The project's `prepublish` script does that, and the tool does not run it
+  (read from `package.json`; a run with it was not tried).
+
+No run in this set was retried (`Retried` is empty), so it says nothing about whether retries help. The
+second set had 4 of 20 with no answer on v0.7.0; these are different projects, so 6 is not a comparison.
+
+Of the 12 clean answers, 5 are for updates where the tests opened no changed package (d02, d07, d09, d17,
+d19). d17 and d18 (`workerpool`) have 3 tests failing before and after; why was not looked into.
