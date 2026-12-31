@@ -28,7 +28,8 @@ Not planned: native macOS or Windows. The sandbox and the recording are Linux-sp
    setting on load.
 6. **v0.6:** a check stops early when the update is clean.
 7. **v0.7:** random temporary folder names under the project are hidden in command arguments.
-8. **Later:** private registries, Yarn, a second language, ordered by what users ask for.
+8. **v0.8:** a few failed test runs are replaced, and the project sits one folder deeper in the sandbox.
+9. **Later:** private registries, Yarn, a second language, ordered by what users ask for.
 
 Each release has notes with its measured results in `docs/releases/`.
 
