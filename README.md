@@ -2,7 +2,7 @@
 
 **See what a dependency update actually does.** behaviordiff runs your project's own tests under the old lockfile and the new one, in an offline sandbox, and reports only the behaviors the update **added**: processes started, hosts looked up or connected to, secrets read, files written outside the project.
 
-**Preview (v0.7).** It helps a person review an update. It is not a malware detector: a clean result means "nothing new was seen", not "safe". Linux (or [Docker Desktop](#run-it-with-docker) on Windows), npm and [pnpm](#pnpm). Read [Limits](#limits) first.
+**Preview (v0.8).** It helps a person review an update. It is not a malware detector: a clean result means "nothing new was seen", not "safe". Linux (or [Docker Desktop](#run-it-with-docker) on Windows), npm and [pnpm](#pnpm). Read [Limits](#limits) first.
 
 ## Demo
 
@@ -30,12 +30,12 @@ After under a minute (the report, shortened), with exit code 1:
 Needs x86_64 Linux (or WSL2), `bwrap` 0.8 or later, `strace`, git, and Node with npm 11.10 or later. A pnpm project also needs [pnpm](#pnpm) in the same Node.
 
 ```
-curl -fsSL https://raw.githubusercontent.com/whatDeepak/behaviordiff/v0.7.0/install.sh | BEHAVIORDIFF_VERSION=v0.7.0 sh
+curl -fsSL https://raw.githubusercontent.com/whatDeepak/behaviordiff/v0.8.0/install.sh | BEHAVIORDIFF_VERSION=v0.8.0 sh
 behaviordiff doctor          # says what this machine is missing, and changes nothing
 behaviordiff check --base-ref main
 ```
 
-The script installs to `~/.local/bin` and checks the download against the release's checksum, which finds a broken download, not a tampered release. To build it yourself instead (Go 1.22): `go install github.com/whatDeepak/behaviordiff/cmd/behaviordiff@v0.7.0`.
+The script installs to `~/.local/bin` and checks the download against the release's checksum, which finds a broken download, not a tampered release. To build it yourself instead (Go 1.22): `go install github.com/whatDeepak/behaviordiff/cmd/behaviordiff@v0.8.0`.
 
 ## Run it with Docker
 
@@ -44,11 +44,11 @@ For Windows. **npm projects only. Works on Docker Desktop for Windows (x86_64) o
 In PowerShell, from your project's folder (a git repository). The first line downloads the system-call filter the container needs:
 
 ```powershell
-Invoke-WebRequest https://raw.githubusercontent.com/whatDeepak/behaviordiff/v0.7.0/docker/seccomp.json -OutFile $env:TEMP\behaviordiff-seccomp.json
-docker run --rm --security-opt seccomp=$env:TEMP\behaviordiff-seccomp.json --security-opt systempaths=unconfined -v "${PWD}:/work/project:ro" ghcr.io/whatdeepak/behaviordiff:v0.7.0 check --base-ref main
+Invoke-WebRequest https://raw.githubusercontent.com/whatDeepak/behaviordiff/v0.8.0/docker/seccomp.json -OutFile $env:TEMP\behaviordiff-seccomp.json
+docker run --rm --security-opt seccomp=$env:TEMP\behaviordiff-seccomp.json --security-opt systempaths=unconfined -v "${PWD}:/work/project:ro" ghcr.io/whatdeepak/behaviordiff:v0.8.0 check --base-ref main
 ```
 
-The report is printed; redirect it to keep it. The project is mounted read-only, and the runs stay inside the container, which is removed afterwards. Put a different test command after `--`. When nothing is new and nothing is wrong, it [stops early](#runs) and takes about as long as four runs of your tests plus two downloads of the dependencies, plus the time to load the changed packages; otherwise ten runs. koa, with 565 tests, took 12 minutes on an earlier version.
+The report is printed; redirect it to keep it. The project is mounted read-only, and the runs stay inside the container, which is removed afterwards. Put a different test command after `--`. When nothing is new and nothing is wrong, it [stops early](#runs) and takes about as long as four runs of your tests plus two downloads of the dependencies, plus the time to load the changed packages; otherwise ten runs, and up to four more if [a test failed](#runs). koa, with 565 tests, took 12 minutes on an earlier version.
 
 **The two `--security-opt` settings make this container weaker than an ordinary one.** The sandbox inside is the same as on Linux, but cannot start without them:
 
@@ -86,7 +86,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: whatDeepak/behaviordiff@v0.7.0
+      - uses: whatDeepak/behaviordiff@v0.8.0
 ```
 
 It reads the old lockfile and `package.json` from the base commit, runs the pull request's scripts and tests against both sets of dependencies, writes the report to the job summary and one pull request comment, and fails the job when behavior was added or the result is inconclusive. One case only warns by default: the result is inconclusive solely because neither the tests nor loading reached any new or changed package, which happens with development-only updates. So such a change does not block the pull request. Set `fail-on-not-exercised: "true"` to block it. A package that was only loaded counts as reached, so this setting does not require the tests to use it. Neither setting checks each package: if even one changed package is reached, the others are only listed in the report. Changed packages are also loaded (`load: "false"` turns that off), and `strict: "true"` is `--strict`. Dependencies' install scripts such as `postinstall` run in the sandbox before the tests, traced and offline, so a script that needs a download fails. That makes the result inconclusive, except when neither the script's package nor any code it opened changed and it failed the same way on both sides: then it is only a warning, and what the script does after failing is not seen. `install-scripts: "false"` (`--no-install-scripts`) leaves them out. The run waits for processes a script leaves behind. What scripts did is compared separately from what the tests did and marked `(install script)` in the report; running a script does not count as opening the package. A script that finds the fake `.npmrc` through `npm_config_userconfig` is not seen. A script that changes `package.json` or `.npmrc` makes the result inconclusive; other files it rewrites, such as test files, are not checked. For a pnpm project the action installs pnpm itself, 10 if `package.json` names a pnpm 10 and 12 otherwise, or what `pnpm-version` says, and the test command is `pnpm test`. Inputs: `project`, `subdir`, `test-command`, `pnpm-version`, `runs`, `jobs`, `all-runs`, `comment`, `fail-on-findings` and others in `action.yml`. `.github/workflows/demo.yml` runs it on a fixture.
@@ -98,18 +98,20 @@ It reads the old lockfile and `package.json` from the base commit, runs the pull
 
 ## Measured
 
-Current status, results and what comes next are in the release notes: [v0.7.0](docs/releases/v0.7.0.md).
+Current status, results and what comes next are in the release notes: [v0.8.0](docs/releases/v0.8.0.md).
 
 Measured on one machine (WSL2). The marks were written down before measuring; how, and every miss, is in [docs/measurements.md](docs/measurements.md).
 
 | What | Result | Mark | Measured at |
 | --- | --- | --- | --- |
 | Real updates flagged by mistake (20, from 7 projects) | 0 of 20 (15 conclusive, 5 inconclusive); not blind, see below | at most 2 | v0.6.0, on runs saved with v0.5.0 |
+| Real updates with no answer (20 others, from 8 new projects) | 4 of 20 | at most 3: **missed** | v0.7.0 |
 | Injected behaviors caught (6 fixtures, mine) | 6 of 6 | all | v0.6.0 |
-| Attack-style updates caught (10, written without seeing the detector) | **7 of 10** | at least 6 | v0.7.0 |
-| Older attack-style updates, which v0.5.0 was shaped by (10) | 9 of 10 | at least 8 | v0.7.0 |
+| Attack-style updates caught (10, written without seeing the detector) | **7 of 10** | at least 6 | v0.8.0 |
+| Older attack-style updates, which v0.5.0 was shaped by (10) | 9 of 10 | at least 8 | v0.8.0 |
 | Projects given a yes or no answer (8, 2 runs per side) | 6 of 8 | at least 6 | v0.1.0 |
 
+- v0.8.0 changes what caused the four with no answer. Those four were run again and each reported no added behavior, which is not a new measurement: the changes were chosen on them.
 - The update figure is not a blind result: the first run flagged 3 of 20, and two normalization rules were written after reading those three.
 - The project figure used 2 runs per side; the default is 5, though a check [can stop after 2](#runs).
 - v0.4.1 already caught 6 of the unseen ten, so the measured gain there is one.
@@ -123,6 +125,7 @@ Measured on one machine (WSL2). The marks were written down before measuring; ho
 - **Only one other machine is tried on load.** After all changed packages have been loaded, each load runs a second time with `TZ=Europe/Moscow` and `LANG=ru_RU.UTF-8`, a choice shaped by a known sample whose payload was gated on the region. Code that waits for another zone or language, reads `LC_ALL`, or finds the place another way (IP address, host name) is not reached, and the test run keeps the sandbox's own settings. The second load sees files the first one left, so code that runs only once may not run again. Loading takes about twice as long, inside `--timeout`, and each `require`, `import` or command that hangs costs 40 seconds.
 - **A hostile package can evade it:** by detecting the sandbox or the loader, waiting for a date or a host name, or printing test counts of its own so that failing tests look the same on both sides (`--strict`, `--no-load`).
 - **A clean result can rest on 2 runs per side.** A test or a load that would fail only in a later run is not noticed: of the 20 real updates, 3 (b08, b09, b14 in the saved v0.5.0 runs) would read clean instead of inconclusive. The lists of removed and unstable behaviors come from those 2 runs too. `--all-runs` does them all.
+- **A failed test run can be left out.** Something that shows only by making the tests fail, and that a passing run also does, is not noticed ([retries](#runs), `--strict`).
 - **Ignored by design:** writes under the workspace, `/dev` (`/dev/shm` too), `/proc`, `/sys` and `~/.npm`; plain file reads are not traced, only opens. Versions in process arguments are not compared.
 - **Under `/tmp` only a new file name is seen.** A name that differs from run to run is not reported, nor is a file the old version also wrote, and contents are not compared. A name that differs only in a number of 4+ digits or a hex run of 12+ counts as the same.
 - **The sandbox is `bwrap`,** which limits what a test run can reach but is not a virtual machine.
@@ -138,7 +141,7 @@ The commands below are npm's; a pnpm project uses pnpm's.
 2. **Test** (network off): first the install scripts the prefetch skipped (`npm rebuild`), traced, then the project's test command runs inside bubblewrap with `--unshare-net`, an empty root with only `/usr`, `/etc`, the toolchain and the workspace mounted, and a fake HOME holding randomly generated canary credentials. `strace -f` wraps the whole sandbox from outside, so package code cannot touch the trace.
 3. **Load** (network off): every new or changed package is then loaded through `require` and `import`, and its commands run with `--help`, in a second traced sandbox run, where `setTimeout` delays are shortened. All of these are then done again with a Moscow time zone and a Russian language setting. This reaches packages the tests never open. What loading did is compared separately and marked `(on load)`.
 4. **Normalize** the traces into facts: `process_exec`, `net_connect`, `dns_query`, `file_read_sensitive`, `file_write_outside_workspace`, `persistence_write`. Temp names, timestamps, canary tokens, long hex or numbers, semver strings, pnpm's package folder names and the order of `--conditions` are normalized away. Files written under `/tmp` keep their names.
-5. **Flag rule:** a fact is reported only if it is in **every** new run and in **no** old run. When the first 2 runs per side show no such fact and nothing wrong, the rest are [left out](#runs). Facts present in some old runs are "unstable", not reported. A run that times out makes the comparison inconclusive. So do failing tests, unless every run on both sides fails with the same exit code and test counts and still opens the same project files; then they are compared and the report says so.
+5. **Flag rule:** a fact is reported only if it is in **every** new run and in **no** old run. When the first 2 runs per side show no such fact and nothing wrong, the rest are [left out](#runs). Facts present in some old runs are "unstable", not reported. A run that times out makes the comparison inconclusive. So do failing tests, unless few enough runs failed to be [replaced](#runs), or every run on both sides fails with the same exit code and test counts and still opens the same project files; then they are compared and the report says so.
 
 No LLM calls, no telemetry.
 
@@ -158,13 +161,13 @@ behaviordiff check (--base-ref REF | --base OLD_LOCKFILE) [--head NEW_LOCKFILE] 
 
 `--no-load` skips loading. `--strict` makes any failing test run inconclusive.
 
-A test that fails by chance does not void the check: when at most 2 runs of a side fail, up to 2 more are done in their place. Failed runs are then left out, but one with the new dependencies only if it did nothing that no passing run did; otherwise the result is inconclusive. A side that fails more often, or every time, is not retried.
+A test that fails by chance does not void the check: when at most 2 runs of a side fail, up to 2 more are done in their place. If that gives the side as many passing runs as asked for, the failed ones are left out, but one with the new dependencies only if it did nothing that no passing run did; otherwise the result is inconclusive. A side that fails more often, or every time, is not retried.
 
 <a id="runs"></a>`--runs` is the number of runs per side. **A check stops after 2 of them** when nothing was added and nothing was wrong: every test run exited 0, nothing made the result inconclusive, no install script failed, and, if the update adds or changes packages, at least one of them was reached. The report says so. Otherwise all the runs are done, and `--all-runs` always does them all. Stopping cannot hide an added behavior, since one must be in every new run and no old run to be reported.
 
 `node` and `npm` are the ones on `PATH`. Of an install outside `/usr`, only its `bin`, `lib` and `include` are mounted (not `etc`, where a global `npmrc` may hold tokens), and an install whose folders would show your home directory or `~/.local` is refused. Programs on `PATH` inside a `node_modules` folder are never used. `--base-ref` needs a repository with a `.git` folder, so worktrees of a bare repository and `--separate-git-dir` checkouts are refused. A submodule under `--project` cannot supply the base commit, but if you run the command inside a submodule, its history is the one read.
 
-Exit codes: `0` nothing added, `1` something added, `2` usage or setup error, `3` inconclusive (an install script or test run failed or timed out, its trace left open which process started which or where a relative path was, neither the tests nor loading reached any new or changed package, or a lockfile cannot be read for certain, such as an npm one that is not version 2 or 3). The report says how many changed packages the tests opened and how many were only loaded; one is enough for a clean result, so read its list of the others. A `package.json` next to a lockfile is used with it, otherwise the project's own, so keep each lockfile beside the manifest it belongs to. Traces and `report.json` go to `--out` (a new temp directory by default), which must be outside the project and be new or empty. No symlink may appear in the `--project`, `--base`, `--head` or `--out` paths. In an npm workspace, run from the root: every member's `package.json` is read with the lockfile (from `--base-ref`, or from the folders beside `--base`), and `--subdir` cannot point at a member. The test command is the root's `npm test`; pass another after `--`, such as `-- npm test --workspaces`.
+Exit codes: `0` nothing added, `1` something added, `2` usage or setup error, `3` inconclusive (an install script or test run failed or timed out and a failed test run was not [replaced](#runs), its trace left open which process started which or where a relative path was, neither the tests nor loading reached any new or changed package, or a lockfile cannot be read for certain, such as an npm one that is not version 2 or 3). The report says how many changed packages the tests opened and how many were only loaded; one is enough for a clean result, so read its list of the others. A `package.json` next to a lockfile is used with it, otherwise the project's own, so keep each lockfile beside the manifest it belongs to. Traces and `report.json` go to `--out` (a new temp directory by default), which must be outside the project and be new or empty. No symlink may appear in the `--project`, `--base`, `--head` or `--out` paths. In an npm workspace, run from the root: every member's `package.json` is read with the lockfile (from `--base-ref`, or from the folders beside `--base`), and `--subdir` cannot point at a member. The test command is the root's `npm test`; pass another after `--`, such as `-- npm test --workspaces`.
 
 During the test run, `io_uring` is unavailable (work done through it would not be traced), no new user namespace can be created (a mount could rename the fake home), and a child that asks not to be traced is refused. Test suites that need any of these, such as a browser with its own sandbox, may fail.
 

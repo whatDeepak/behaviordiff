@@ -314,3 +314,12 @@ After the tag, the release run succeeded. Each published way of running it was t
 - With the final code c17 and c18 both report no added behavior (5 runs per side; `sleep`'s install script fails on
   both sides). Attack samples flagged as before: 9 of 10 old, 7 of 10 blind. `gofmt`, `go vet` and the full tests
   passed. This is the set the cause was found on, so it is not proof for others.
+
+## v0.8.0 prepared (2026-12-31)
+
+- Release notes and version pins, stacked on the two changes. Docs only.
+- Not tagged or published. To check after the tag: the published install script, Docker image, `go install`, and
+  the Action.
+- Review found README lines that did not mention retries and two statements that said too much; fixed.
+- c04 and c06 rerun on the released code: both no added behavior after 2 runs per side, no failing test, so no
+  retry was exercised. c17 and c18 exit 0 with the `sleep` install warning.
