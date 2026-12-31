@@ -50,16 +50,16 @@ func TestCoverageVerdicts(t *testing.T) {
 		exit                     int
 		say                      []string
 	}{
-		{"never opened", "", depV1, depV2, []string{"/work/index.js"}, ExitInconclusive,
+		{"never opened", "", depV1, depV2, []string{"/project/work/index.js"}, ExitInconclusive,
 			[]string{"never opened a file in any of the 1 changed"}},
-		{"only package.json", "", depV1, depV2, []string{"/work/node_modules/dep/package.json"}, ExitInconclusive,
+		{"only package.json", "", depV1, depV2, []string{"/project/work/node_modules/dep/package.json"}, ExitInconclusive,
 			[]string{"never opened"}},
 		{"nested package is not its parent", "", depV1 + nested, depV2 + nested,
-			[]string{"/work/node_modules/dep/node_modules/in/i.js"}, ExitInconclusive, []string{"never opened"}},
-		{"some opened", "", depV1, depV2 + other, []string{"/work/node_modules/dep/index.js"}, ExitClean,
+			[]string{"/project/work/node_modules/dep/node_modules/in/i.js"}, ExitInconclusive, []string{"never opened"}},
+		{"some opened", "", depV1, depV2 + other, []string{"/project/work/node_modules/dep/index.js"}, ExitClean,
 			[]string{"opened files in 1 of 2 changed", "node_modules/other"}},
 		{"scoped, in a subdir", "app", "", `,"node_modules/@s/n":{"version":"1.0.0"}`,
-			[]string{"/work/app/node_modules/@s/n/i.js"}, ExitClean, []string{"opened files in 1 of 1 changed"}},
+			[]string{"/project/work/app/node_modules/@s/n/i.js"}, ExitClean, []string{"opened files in 1 of 1 changed"}},
 		{"same version, new integrity", "", depV1, `,"node_modules/dep":{"version":"1.0.0","integrity":"z"}`,
 			nil, ExitInconclusive, []string{"never opened"}},
 		{"only removals", "", depV1, "", nil, ExitClean, []string{"only removes packages"}},

@@ -4,7 +4,7 @@ import "sort"
 
 const (
 	// WorkDir and HomeDir are where the scratch workspace and fake HOME appear inside the sandbox.
-	WorkDir = "/work"
+	WorkDir = "/project/work"
 	HomeDir = "/home/sandbox"
 )
 
@@ -21,10 +21,10 @@ const CacheDir = "/npm-cache"
 
 // Config describes one sandboxed command.
 type Config struct {
-	Workspace string            // host directory, mounted read-write at /work
+	Workspace string            // host directory, mounted read-write at WorkDir
 	Home      string            // host directory (fake HOME), mounted read-write at /home/sandbox
 	ToolDirs  []string          // host directories mounted read-only at the same path (node, npm)
-	Subdir    string            // working directory below /work
+	Subdir    string            // working directory below WorkDir
 	Env       map[string]string // the whole environment; nothing is inherited
 	Command   []string
 	Shell     string   // optional host file, mounted read-only and executable at ScriptShell

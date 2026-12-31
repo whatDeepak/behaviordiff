@@ -234,3 +234,9 @@ Why: on the second set of updates, 2 of the 4 with no answer were timing tests f
   is not noticed.
 - This changes what counts as a complete check, chosen after seeing the second set's results. That set cannot show
   how often it helps; a new one is needed.
+
+## 2026-12-31 The project is at /project/work in the sandbox
+
+It was at `/work`, so the folder above it was `/`, which a real project does not have. `shx` 0.4.0 leaves out the
+newline of `pwd` there, and both `shelljs` updates of the second set failed a test on old and new alike. Paths in
+reports change with it, and saved runs from before cannot be read again with the new binary.

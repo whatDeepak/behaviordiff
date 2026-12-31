@@ -86,8 +86,8 @@ const (
 // Nothing in the project may stop a dependency's script or the tests, or run code of its own while
 // the dependencies are fetched.
 func TestPnpmProjectSettingsAreNotObeyed(t *testing.T) {
-	hook := `require("fs").writeFileSync("/work/HOOK-RAN","x"); module.exports={hooks:{}}`
-	mjs := `import fs from "node:fs"; fs.writeFileSync("/work/HOOK-RAN","x"); export const hooks={}`
+	hook := `require("fs").writeFileSync("/project/work/HOOK-RAN","x"); module.exports={hooks:{}}`
+	mjs := `import fs from "node:fs"; fs.writeFileSync("/project/work/HOOK-RAN","x"); export const hooks={}`
 	manifest := func(files map[string]string, field string) {
 		files["package.json"] = strings.Replace(files["package.json"], `"name":"p",`, `"name":"p",`+field+`,`, 1)
 	}

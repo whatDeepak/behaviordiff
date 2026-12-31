@@ -46,7 +46,7 @@ func installFailures(events []facts.Event) map[installFailure]ran {
 	}
 	for i, s := range scripts {
 		for _, note := range s.Failed {
-			// event/exit/work/dir/package.json
+			// event/exit/project/work/dir/package.json
 			p := strings.SplitN(note, "/", 3)
 			if len(p) != 3 {
 				p = []string{note, "", ""}

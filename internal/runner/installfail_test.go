@@ -25,8 +25,8 @@ func TestOneFailedInstallScriptDoesNotHideTheOthers(t *testing.T) {
 	if out := output(t, dir, "stdout-install.txt"); !strings.Contains(out, "\nDEP-RAN") {
 		t.Errorf("the script after the failing one did not run:\n%s", out)
 	}
-	if got := failures(t, dir); m.InstallExit != 0 || !slices.Equal(got, []string{"postinstall/3/work/bad/package.json"}) &&
-		!slices.Equal(got, []string{"postinstall/3/work/node_modules/bad/package.json"}) {
+	if got := failures(t, dir); m.InstallExit != 0 || !slices.Equal(got, []string{"postinstall/3/project/work/bad/package.json"}) &&
+		!slices.Equal(got, []string{"postinstall/3/project/work/node_modules/bad/package.json"}) {
 		t.Errorf("exit %d, failed %v", m.InstallExit, got)
 	}
 }

@@ -57,7 +57,7 @@ func TestTestsThatFailTheSameWayAreCompared(t *testing.T) {
 				files = append(files, side.lateOnly)
 			}
 			for _, f := range files {
-				trace += `1 openat(AT_FDCWD, "/work/` + f + `", O_RDONLY) = 3` + "\n"
+				trace += `1 openat(AT_FDCWD, "/project/work/` + f + `", O_RDONLY) = 3` + "\n"
 			}
 			write(t, filepath.Join(ro.OutDir, "trace.txt"), trace)
 			write(t, filepath.Join(ro.OutDir, "stdout.txt"), side.out)

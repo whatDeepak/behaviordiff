@@ -43,7 +43,7 @@ func setup(t *testing.T, exitCode int) (Options, *[]string) {
 		order = append(order, side+"/"+filepath.Base(ro.OutDir))
 		mu.Unlock()
 		trace := `1 execve("/usr/bin/node", ["node"], 0x1 /* 1 var */) = 0` + "\n"
-		trace += `1 openat(AT_FDCWD, "/work/node_modules/dep/index.js", O_RDONLY) = 3` + "\n"
+		trace += `1 openat(AT_FDCWD, "/project/work/node_modules/dep/index.js", O_RDONLY) = 3` + "\n"
 		if side == "new" {
 			trace += `2 execve("/usr/bin/id", ["id"], 0x1 /* 1 var */) = 0` + "\n"
 		}

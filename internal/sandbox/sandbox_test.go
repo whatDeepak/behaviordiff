@@ -43,7 +43,7 @@ func TestArgsIsolation(t *testing.T) {
 			t.Errorf("args contain %q", bad)
 		}
 	}
-	if !strings.HasSuffix(joined, "--chdir /work/old -- npm test") {
+	if !strings.HasSuffix(joined, "--chdir /project/work/old -- npm test") {
 		t.Errorf("tail: %s", joined)
 	}
 }
