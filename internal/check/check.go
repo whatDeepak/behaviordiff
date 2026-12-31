@@ -52,10 +52,15 @@ type Report struct {
 	// TestsFailed says that the tests failed both before and after in the same way, and were compared
 	// anyway.
 	TestsFailed string
+	// Retried are the runs whose tests failed and that were left out, other runs having replaced them.
+	Retried []string
 }
 
 // firstPairs is how many runs per side are looked at before doing the rest.
 const firstPairs = 2
+
+// maxRetries is how many runs per side may be made up for ones whose tests failed.
+const maxRetries = 2
 
 // Exit codes of a check.
 const (
@@ -519,6 +524,20 @@ func Run(ctx context.Context, o Options) (Report, error) {
 	// Old and new alternate, so both sides run under the same machine load.
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	// runOne does run i of side n.
+	runOne := func(n, i int) error {
+		ro := o.Runner
+		ro.OutDir = filepath.Join(o.OutDir, sides[n].name, fmt.Sprintf("r%d", i))
+		// Without --npm-cache each side gets its own, so one side's prefetch cannot alter the other's.
+		if ro.NpmCache == "" {
+			ro.NpmCache = filepath.Join(o.OutDir, "npm-cache-"+sides[n].name)
+		}
+		ro.Overlay, ro.Load = sides[n].files, loads[n]
+		if _, err := run(ctx, ro); err != nil {
+			return fmt.Errorf("run %s: %w", ro.OutDir, err)
+		}
+		return nil
+	}
 	// runPairs does the runs of both sides numbered from to to.
 	runPairs := func(from, to int) error {
 		var (
@@ -528,27 +547,20 @@ func Run(ctx context.Context, o Options) (Report, error) {
 			slots = make(chan struct{}, o.Jobs)
 		)
 		for i := from; i <= to; i++ {
-			for n, s := range sides {
+			for n := range sides {
 				slots <- struct{}{}
 				if ctx.Err() != nil {
 					<-slots
 					continue
 				}
-				ro := o.Runner
-				ro.OutDir = filepath.Join(o.OutDir, s.name, fmt.Sprintf("r%d", i))
-				// Without --npm-cache each side gets its own, so one side's prefetch cannot alter the other's.
-				if ro.NpmCache == "" {
-					ro.NpmCache = filepath.Join(o.OutDir, "npm-cache-"+s.name)
-				}
-				ro.Overlay, ro.Load = s.files, loads[n]
 				wg.Add(1)
 				go func() {
 					defer wg.Done()
 					defer func() { <-slots }()
-					if _, err := run(ctx, ro); err != nil {
+					if err := runOne(n, i); err != nil {
 						mu.Lock()
 						if first == nil {
-							first = fmt.Errorf("run %s: %w", ro.OutDir, err)
+							first = err
 						}
 						mu.Unlock()
 						cancel()
@@ -568,7 +580,7 @@ func Run(ctx context.Context, o Options) (Report, error) {
 		if err := runPairs(1, firstPairs); err != nil {
 			return rep, err
 		}
-		early, quiet, err := judge(rep, o, firstPairs)
+		early, quiet, err := judge(rep, o, firstPairs, [2]int{})
 		if err != nil || quiet {
 			return early, err
 		}
@@ -577,26 +589,74 @@ func Run(ctx context.Context, o Options) (Report, error) {
 	if err := runPairs(done+1, o.Runs); err != nil {
 		return rep, err
 	}
-	rep, _, err = judge(rep, o, o.Runs)
+	// A side where few runs failed gets others in their place. One that mostly or always fails does
+	// not: that is not chance.
+	var extra [2]int
+	for n := range sides {
+		ending := func(i int) (int, bool) {
+			return testEnd(filepath.Join(o.OutDir, sides[n].name, fmt.Sprintf("r%d", i)))
+		}
+		failed, timedOut := 0, false
+		for i := 1; i <= o.Runs; i++ {
+			exit, late := ending(i)
+			if exit != 0 {
+				failed++
+			}
+			timedOut = timedOut || late
+		}
+		// A timeout leaves the check inconclusive whatever else is run.
+		if o.Strict || timedOut || failed == 0 || failed > maxRetries || failed == o.Runs {
+			continue
+		}
+		for passed := o.Runs - failed; passed < o.Runs && extra[n] < maxRetries; {
+			extra[n]++
+			if err := runOne(n, o.Runs+extra[n]); err != nil {
+				return rep, err
+			}
+			if exit, late := ending(o.Runs + extra[n]); exit == 0 && !late {
+				passed++
+			}
+		}
+	}
+	rep, _, err = judge(rep, o, o.Runs, extra)
 	return rep, err
 }
 
-// judge compares the first pairs runs of each side and completes rep with the outcome. quiet says that
-// nothing was added and nothing was off: no failing test, no reason to be inconclusive, no warning.
-func judge(rep Report, o Options, pairs int) (_ Report, quiet bool, _ error) {
+// testEnd says how a run's test command ended: its exit code, 0 if it did not fail by itself, and
+// whether it was stopped for taking too long.
+func testEnd(dir string) (exit int, timedOut bool) {
+	var m runner.Meta
+	b, err := os.ReadFile(filepath.Join(dir, "meta.json"))
+	if err != nil || json.Unmarshal(b, &m) != nil {
+		return 0, false
+	}
+	if m.TimedOut {
+		return 0, true
+	}
+	return m.ExitCode, false
+}
+
+// judge compares the first pairs runs of each side, and the extra ones made for failed runs, and
+// completes rep with the outcome. quiet says that nothing was added and nothing was off: no failing
+// test, no reason to be inconclusive, no warning.
+func judge(rep Report, o Options, pairs int, extra [2]int) (_ Report, quiet bool, _ error) {
 	rep.Runs = pairs
-	var all [2][][]facts.Fact
-	var reasons, opened, onLoad []string
+	type one struct {
+		facts          []facts.Fact
+		test           testRun
+		opened, onLoad []string
+		passed         bool
+	}
+	var runs [2][]one
+	var reasons []string
 	failures := map[installFailure]*seenFailure{}
-	var tests [2][]testRun
 	for n, side := range []string{"old", "new"} {
-		for i := 1; i <= pairs; i++ {
+		for i := 1; i <= pairs+extra[n]; i++ {
 			dir := filepath.Join(o.OutDir, side, fmt.Sprintf("r%d", i))
 			fs, ev, loaded, failed, exit, reason, err := loadRun(dir)
 			if err != nil {
 				return rep, false, err
 			}
-			all[n] = append(all[n], fs)
 			for f, r := range failed {
 				if failures[f] == nil {
 					failures[f] = &seenFailure{}
@@ -605,10 +665,11 @@ func judge(rep Report, o Options, pairs int) (_ Report, quiet bool, _ error) {
 				failures[f].opened = append(failures[f].opened, r.opened...)
 				failures[f].rewritten = failures[f].rewritten || r.rewritten
 			}
-			tests[n] = append(tests[n], readTestRun(dir, exit, ev))
+			_, late := testEnd(dir)
+			r := one{facts: fs, test: readTestRun(dir, exit, ev), passed: exit == 0 && !late}
 			if side == "new" {
-				opened = append(opened, facts.Opened(ev, sandbox.WorkDir)...)
-				onLoad = append(onLoad, facts.Looked(loaded, "/bdiff-loaded")...)
+				r.opened = facts.Opened(ev, sandbox.WorkDir)
+				r.onLoad = facts.Looked(loaded, "/bdiff-loaded")
 				for _, k := range facts.Looked(loaded, "/bdiff-hung") {
 					reasons = append(reasons, fmt.Sprintf("%s: loading %s did not finish, so what it does later was not seen", dir, k))
 				}
@@ -616,9 +677,69 @@ func judge(rep Report, o Options, pairs int) (_ Report, quiet bool, _ error) {
 			if reason != "" {
 				reasons = append(reasons, reason)
 			}
+			runs[n] = append(runs[n], r)
 		}
 	}
+
+	// What any passing run of either side did.
+	usual := map[facts.Fact]bool{}
+	for _, side := range runs {
+		for _, r := range side {
+			if r.passed {
+				for _, f := range r.facts {
+					usual[f] = true
+				}
+			}
+		}
+	}
+	var all [2][][]facts.Fact
+	var tests [2][]testRun
+	var opened, onLoad, odd []string
+	var oddFacts []facts.Fact
+	rep.Retried = nil
+	for n, side := range runs {
+		passed := 0
+		for _, r := range side {
+			if r.passed {
+				passed++
+			}
+		}
+		// With enough passing runs the failed ones are left out of the comparison.
+		madeUp := !o.Strict && passed >= pairs
+		for i, r := range side {
+			// An old run that did something no other did only makes the comparison stricter.
+			var other []facts.Fact
+			if n == 1 {
+				other = slices.DeleteFunc(slices.Clone(r.facts), func(f facts.Fact) bool { return usual[f] })
+			}
+			// Extra runs that did not make up the number are only listed: comparing them could turn a
+			// behavior in every run asked for into an unstable one.
+			if !madeUp && i >= pairs {
+				oddFacts = append(oddFacts, other...)
+				continue
+			}
+			if madeUp && r.test.exit != 0 {
+				if len(other) == 0 {
+					rep.Retried = append(rep.Retried, fmt.Sprintf("%s: test exit %d", r.test.dir, r.test.exit))
+				} else {
+					oddFacts = append(oddFacts, other...)
+					odd = append(odd, fmt.Sprintf("%s: test exit %d, and it did something no passing run did", r.test.dir, r.test.exit))
+				}
+				continue
+			}
+			all[n] = append(all[n], r.facts)
+			tests[n] = append(tests[n], r.test)
+			opened = append(opened, r.opened...)
+			onLoad = append(onLoad, r.onLoad...)
+		}
+	}
+	reasons = append(reasons, odd...)
 	rep.Result = facts.Compare(all[0], all[1])
+	for _, f := range oddFacts {
+		if !slices.Contains(rep.UnstableNew, f) {
+			rep.UnstableNew = append(rep.UnstableNew, f)
+		}
+	}
 	note, more := judgeTests(tests, o.Strict)
 	rep.TestsFailed, reasons = note, append(reasons, more...)
 	root := path.Join(sandbox.WorkDir, o.Runner.Subdir)
@@ -628,11 +749,11 @@ func judge(rep Report, o Options, pairs int) (_ Report, quiet bool, _ error) {
 			rep.Coverage.Loaded = append(rep.Coverage.Loaded, k)
 		}
 	}
-	warnings, more := judgeFailures(failures, rep.Coverage, o.Runner.Subdir, 2*pairs)
+	warnings, more := judgeFailures(failures, rep.Coverage, o.Runner.Subdir, len(runs[0])+len(runs[1]))
 	rep.Warnings, reasons = warnings, append(reasons, more...)
 	rep.Reasons, rep.Inconclusive = reasons, len(reasons) > 0 || rep.Coverage.notExercised()
 	failed := func(r testRun) bool { return r.exit != 0 }
-	quiet = len(rep.Added) == 0 && !rep.Inconclusive && len(rep.Warnings) == 0 &&
+	quiet = len(rep.Added) == 0 && !rep.Inconclusive && len(rep.Warnings) == 0 && len(rep.Retried) == 0 &&
 		!slices.ContainsFunc(tests[0], failed) && !slices.ContainsFunc(tests[1], failed)
 	return rep, quiet, nil
 }

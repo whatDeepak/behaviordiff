@@ -290,3 +290,19 @@ After the tag, the release run succeeded. Each published way of running it was t
   containers with no network, all gave the expected exit codes.
 - `docker-test.sh` was not run before tagging, as `release.yml` asks; this was after.
 - Not tried: a pnpm project, the Action at `v0.7.0`, and the folder name fix itself on the published files.
+
+## Second set of updates (2026-12-31)
+
+- 8 new projects cloned with the maintainer's OK; 20 updates and their marks committed before any run.
+- v0.7.0: 4 with no answer (mark 3, missed), 1 flagged (mark 2, met). Causes in `measurements.md`.
+- Next: the maintainer picks what to fix.
+
+## Retrying failed test runs (2026-12-31)
+
+- A few failed test runs are now replaced (rule in `decisions.md`). The maintainer chose this.
+- New tests failed to compile before and pass after. One old case, a single failing run, is now forgiven, so it uses three.
+- Review found three problems (a timed-out run counted as passing, leftover extra runs could turn a flag into no
+  answer, one report line overstated the check); all fixed, with tests for the first two.
+- Replay: the three saved failed `async` runs did nothing that no passing run did. Rerun with the change (before
+  the review fixes): c06 had 1 failed run, replaced, clean; c04 had no failure and stopped after 2 runs, so it
+  says nothing about retries. This is the set the rule was chosen on, not proof.

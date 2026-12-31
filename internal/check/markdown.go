@@ -163,6 +163,9 @@ func Markdown(r Report) string {
 	list(&b, "Only in some old runs (not flagged)", r.UnstableOld)
 	list(&b, "Only in some new runs (not flagged)", r.UnstableNew)
 
+	if len(r.Retried) > 0 {
+		fmt.Fprintf(&b, "\n%d run(s) whose tests failed were replaced. Those of the new dependencies did nothing that no passing run did.", len(r.Retried))
+	}
 	if r.Runs < r.RunsAsked {
 		fmt.Fprintf(&b, "\nStopped after %d of %d runs per side: nothing new was seen.", r.Runs, r.RunsAsked)
 	}
