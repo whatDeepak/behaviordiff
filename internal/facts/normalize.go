@@ -10,6 +10,7 @@ import (
 // Normalization rules. Each one is justified in docs/decisions.md with the example behind it.
 // v0: tmp names, canary tokens, timestamps, hex runs, long numbers.
 // v1 (Day 7 iteration): semver strings and the order of --conditions in exec argv.
+// Later: UUIDs.
 // pnpmName matches part of a pnpm folder name.
 const pnpmName = "[^/\\s\"':;|&$`()<>]+"
 
@@ -18,6 +19,7 @@ var (
 	reCanary = regexp.MustCompile(`CANARY-[0-9a-f]{24}`)
 	reHex    = regexp.MustCompile(`[0-9a-f]{12,}`)
 	reNpmLog = regexp.MustCompile(`\d{4}-\d{2}-\d{2}T[\d_.:-]+Z?`)
+	reUUID   = regexp.MustCompile(`\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`)
 	reNum    = regexp.MustCompile(`\b\d{4,}\b`)
 	reVer    = regexp.MustCompile(`\b\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?\b`)
 	// The folder pnpm installs one package in, named name@version: no shell syntax, so that code
@@ -35,6 +37,7 @@ func Norm(s string) string {
 func normKeepTmp(s string) string {
 	s = reCanary.ReplaceAllString(s, "CANARY-<tok>")
 	s = reNpmLog.ReplaceAllString(s, "<ts>")
+	s = reUUID.ReplaceAllString(s, "<uuid>")
 	s = reHex.ReplaceAllString(s, "<hex>")
 	s = reNum.ReplaceAllString(s, "<n>")
 	return s

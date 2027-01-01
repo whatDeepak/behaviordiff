@@ -256,6 +256,16 @@ side had one or two more (12 of 30 runs). The retry above does nothing there, si
   goes is likelier to be in all new runs and no old one, and be flagged.
 - Chosen after seeing the third set's results, so that set cannot show how often it helps; a new one is needed.
 
+## 2027-01-01 UUIDs are normalized
+
+Why: vitest writes `.vitest-secret-token.14.<UUID>` in every run. The hex and number rules hid only some groups of
+the UUID, so the name differed every time. Every run of `juice` with extra failures then had a behavior no other
+run had, and could not be left out.
+
+- A lowercase 8-4-4-4-12 hex UUID in a path or argument becomes `<uuid>`.
+- A file named by a random UUID could not be flagged before, and now can, if the old side writes no such name.
+- What this gives up: a fixed UUID that an update introduces matches any UUID an old run had in the same place.
+
 ## 2026-12-31 The project is at /project/work in the sandbox
 
 It was at `/work`, so the folder above it was `/`, which a real project does not have. `shx` 0.4.0 leaves out the
