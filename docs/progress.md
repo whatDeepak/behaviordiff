@@ -340,3 +340,16 @@ Tag on the merge of the release notes; the release workflow passed.
 
 - 20 updates from 8 new projects, marks committed before the runs. No answer 6 of 20 (mark 3, missed),
   flagged 2 of 20 (mark 2, met), one of them false. Causes are in `measurements.md`. No tool code changed.
+
+## Runs with more failures left out, UUIDs normalized (2027-01-01)
+
+- For the 3 `juice` updates with no answer in the third set. The maintainer chose both rules (`decisions.md`).
+- New tests failed before and passed after. Review found that a test file that did not load would count as more
+  failures; fixed by also requiring the same total count. That then showed that vitest's per-file lines inflate the
+  counts, which the first tests did not print.
+- The retry rule alone left all 3 inconclusive: vitest's token file has a random UUID name in every run.
+- Replay of the 20 saved updates of the third set: `d04` to `d06` go from exit 3 to 0 with 4 runs left out each, and
+  the other 17 keep their exit code; the added behaviors are the same for all 20. This is the set the rules were
+  chosen on, not proof.
+- The second set was not replayed: its traces predate the move to `/project/work`.
+- Not run: any new update, and no package code with these rules.

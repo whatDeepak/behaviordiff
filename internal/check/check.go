@@ -54,6 +54,9 @@ type Report struct {
 	TestsFailed string
 	// Retried are the runs whose tests failed and that were left out, other runs having replaced them.
 	Retried []string
+	// LeftOut are the runs that failed more tests than the others, which all failed the same way, and
+	// that were left out of the comparison. Nothing replaced them.
+	LeftOut []string
 }
 
 // firstPairs is how many runs per side are looked at before doing the rest.
@@ -645,7 +648,7 @@ func judge(rep Report, o Options, pairs int, extra [2]int) (_ Report, quiet bool
 		facts          []facts.Fact
 		test           testRun
 		opened, onLoad []string
-		passed         bool
+		passed, late   bool
 	}
 	var runs [2][]one
 	var reasons []string
@@ -666,7 +669,7 @@ func judge(rep Report, o Options, pairs int, extra [2]int) (_ Report, quiet bool
 				failures[f].rewritten = failures[f].rewritten || r.rewritten
 			}
 			_, late := testEnd(dir)
-			r := one{facts: fs, test: readTestRun(dir, exit, ev), passed: exit == 0 && !late}
+			r := one{facts: fs, test: readTestRun(dir, exit, ev), passed: exit == 0 && !late, late: late}
 			if side == "new" {
 				r.opened = facts.Opened(ev, sandbox.WorkDir)
 				r.onLoad = facts.Looked(loaded, "/bdiff-loaded")
@@ -681,11 +684,25 @@ func judge(rep Report, o Options, pairs int, extra [2]int) (_ Report, quiet bool
 		}
 	}
 
-	// What any passing run of either side did.
-	usual := map[facts.Fact]bool{}
-	for _, side := range runs {
+	// Where all runs fail, the ones that failed more tests than most are left out. A timeout leaves
+	// the check inconclusive whatever is left out.
+	var ended [2][]testRun
+	late := false
+	for n, side := range runs {
 		for _, r := range side {
-			if r.passed {
+			ended[n] = append(ended[n], r.test)
+			late = late || r.late
+		}
+	}
+	var odds [2][]bool
+	if !o.Strict && !late {
+		odds = moreFailures(ended)
+	}
+	// What any run of either side did that passed or, where all fail, that is kept.
+	usual := map[facts.Fact]bool{}
+	for n, side := range runs {
+		for i, r := range side {
+			if r.passed || odds[n] != nil && !odds[n][i] {
 				for _, f := range r.facts {
 					usual[f] = true
 				}
@@ -696,7 +713,7 @@ func judge(rep Report, o Options, pairs int, extra [2]int) (_ Report, quiet bool
 	var tests [2][]testRun
 	var opened, onLoad, odd []string
 	var oddFacts []facts.Fact
-	rep.Retried = nil
+	rep.Retried, rep.LeftOut = nil, nil
 	for n, side := range runs {
 		passed := 0
 		for _, r := range side {
@@ -727,6 +744,15 @@ func judge(rep Report, o Options, pairs int, extra [2]int) (_ Report, quiet bool
 				}
 				continue
 			}
+			if odds[n] != nil && odds[n][i] {
+				if len(other) == 0 {
+					rep.LeftOut = append(rep.LeftOut, fmt.Sprintf("%s: test exit %d", r.test.dir, r.test.exit))
+				} else {
+					oddFacts = append(oddFacts, other...)
+					odd = append(odd, fmt.Sprintf("%s: test exit %d, more tests failed than in most runs, and it did something no kept run did", r.test.dir, r.test.exit))
+				}
+				continue
+			}
 			all[n] = append(all[n], r.facts)
 			tests[n] = append(tests[n], r.test)
 			opened = append(opened, r.opened...)
@@ -740,8 +766,8 @@ func judge(rep Report, o Options, pairs int, extra [2]int) (_ Report, quiet bool
 			rep.UnstableNew = append(rep.UnstableNew, f)
 		}
 	}
-	note, more := judgeTests(tests, o.Strict)
-	rep.TestsFailed, reasons = note, append(reasons, more...)
+	note, failing := judgeTests(tests, o.Strict)
+	rep.TestsFailed, reasons = note, append(reasons, failing...)
 	root := path.Join(sandbox.WorkDir, o.Runner.Subdir)
 	rep.Coverage = cover(o.Base, o.Head, opened, root)
 	for _, k := range rep.Coverage.Changed {
@@ -753,7 +779,7 @@ func judge(rep Report, o Options, pairs int, extra [2]int) (_ Report, quiet bool
 	rep.Warnings, reasons = warnings, append(reasons, more...)
 	rep.Reasons, rep.Inconclusive = reasons, len(reasons) > 0 || rep.Coverage.notExercised()
 	failed := func(r testRun) bool { return r.exit != 0 }
-	quiet = len(rep.Added) == 0 && !rep.Inconclusive && len(rep.Warnings) == 0 && len(rep.Retried) == 0 &&
+	quiet = len(rep.Added) == 0 && !rep.Inconclusive && len(rep.Warnings) == 0 && len(rep.Retried)+len(rep.LeftOut) == 0 &&
 		!slices.ContainsFunc(tests[0], failed) && !slices.ContainsFunc(tests[1], failed)
 	return rep, quiet, nil
 }

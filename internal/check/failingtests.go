@@ -18,6 +18,7 @@ type testRun struct {
 	dir    string
 	exit   int      // 0 unless the test command failed by itself
 	totals string   // the runner's counts, such as "12 passing"
+	sums   string   // totals without the counts of single files
 	files  []string // the project's own files the tests opened
 }
 
@@ -25,6 +26,8 @@ var (
 	ansiRe = regexp.MustCompile("\x1b\\[[0-9;]*m")
 	// The counts that mocha, jest, vitest, ava, tap and node:test print.
 	totalsRe = regexp.MustCompile(`(?m)\b\d+ +(?:passing|passed|failing|failed|failures?|pending|skipped)\b|^(?:#|ℹ) (?:tests|pass|fail|skipped|todo) +\d+`)
+	// What vitest prints beside each failing file, such as "(9 tests | 1 failed)".
+	perFileRe = regexp.MustCompile(`\(\d+ tests? \|[^)\n]*\)`)
 )
 
 const maxOutput = 1 << 20 // the totals come last
@@ -46,12 +49,15 @@ func tail(name string) string {
 
 func readTestRun(dir string, exit int, ev []facts.Event) testRun {
 	r := testRun{dir: dir, exit: exit}
-	var totals []string
+	var totals, sums []string
 	for _, name := range []string{"stdout.txt", "stderr.txt"} {
-		totals = append(totals, totalsRe.FindAllString(ansiRe.ReplaceAllString(tail(filepath.Join(dir, name)), ""), -1)...)
+		out := ansiRe.ReplaceAllString(tail(filepath.Join(dir, name)), "")
+		totals = append(totals, totalsRe.FindAllString(out, -1)...)
+		sums = append(sums, totalsRe.FindAllString(perFileRe.ReplaceAllString(out, ""), -1)...)
 	}
 	slices.Sort(totals)
-	r.totals = strings.Join(totals, ", ")
+	slices.Sort(sums)
+	r.totals, r.sums = strings.Join(totals, ", "), strings.Join(sums, ", ")
 	for _, p := range facts.Opened(ev, sandbox.WorkDir) {
 		if !strings.Contains(p, "node_modules/") {
 			r.files = append(r.files, p)
