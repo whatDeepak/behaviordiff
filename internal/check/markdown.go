@@ -166,6 +166,9 @@ func Markdown(r Report) string {
 	if len(r.Retried) > 0 {
 		fmt.Fprintf(&b, "\n%d run(s) whose tests failed were replaced. Those of the new dependencies did nothing that no passing run did.", len(r.Retried))
 	}
+	if len(r.LeftOut) > 0 {
+		fmt.Fprintf(&b, "\n%d run(s) that failed more tests than most were left out, and not replaced. Those of the new dependencies did nothing that no kept run did.", len(r.LeftOut))
+	}
 	if r.Runs < r.RunsAsked {
 		fmt.Fprintf(&b, "\nStopped after %d of %d runs per side: nothing new was seen.", r.Runs, r.RunsAsked)
 	}

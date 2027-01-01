@@ -235,6 +235,27 @@ Why: on the second set of updates, 2 of the 4 with no answer were timing tests f
 - This changes what counts as a complete check, chosen after seeing the second set's results. That set cannot show
   how often it helps; a new one is needed.
 
+## 2027-01-01 Where all runs fail, runs with more failures are left out
+
+Why: on the third set, 3 updates of `juice` had no answer. Two tests fail in every run, and 2 of 5 runs per
+side had one or two more (12 of 30 runs). The retry above does nothing there, since no run passes.
+
+- A side's usual failure is the exit code and test counts of at least all its runs but 2, and more than half.
+  Both sides must have the same one, and the runner must print counts.
+- A run with more failures than that and the same sum of all counts, so the same tests, is left out. Its exit
+  code may differ: mocha's is the number of failures. A test file that sometimes does not load changes the sum
+  and keeps the check inconclusive.
+- Nothing is run in its place. With 4 in 10 runs flaky, a replacement is often flaky too: at most 2 more runs
+  would have answered about 1 in 5 such updates by estimate, against about 1 in 2 for leaving them out. The
+  maintainer chose this.
+- A new run is left out only if every behavior in it is also in a kept run of either side. Runs are left out
+  only if the rest then pass the same-failure rule, so a run with fewer failures, a passing one included, keeps
+  the check inconclusive. A timeout or `--strict` turns it off.
+- What this gives up: as above, a behavior that shows only by making more tests fail, and is one that a kept
+  run also has, is not noticed. The comparison can rest on 3 of the default 5 runs per side (2 of 3), where a behavior that comes and
+  goes is likelier to be in all new runs and no old one, and be flagged.
+- Chosen after seeing the third set's results, so that set cannot show how often it helps; a new one is needed.
+
 ## 2026-12-31 The project is at /project/work in the sandbox
 
 It was at `/work`, so the folder above it was `/`, which a real project does not have. `shx` 0.4.0 leaves out the
