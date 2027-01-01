@@ -700,3 +700,23 @@ second set had 4 of 20 with no answer on v0.7.0; these are different projects, s
 
 Of the 12 clean answers, 5 are for updates where the tests opened no changed package (d02, d07, d09, d17,
 d19). d17 and d18 (`workerpool`) have 3 tests failing before and after; why was not looked into.
+
+## Marks for a fourth set of updates (written 2027-01-02, before any run of it; FROZEN)
+
+Why: runs with more failures are now left out and UUIDs normalized, both chosen after seeing the third set. Only
+updates they were not shaped by can show whether fewer get no answer. `benign/set4.json` holds 20 updates from 8
+projects not used before.
+
+How they were chosen: projects with a committed `package-lock.json`, bot updates and tests that looked able to run
+offline without a browser, judged from GitHub metadata, nothing run. Then the newest bot commits that change a
+package version: 3 from each of css-tools, domutils, express-validator and postcss-selector-parser, 2 from each of
+xmldom, nest-cli, serialize-javascript and marked-highlight. domutils and marked-highlight are from the same
+authors as htmlparser2 and marked, used earlier. The choice leans toward projects the tool can handle.
+
+| What | Mark |
+| --- | --- |
+| Updates with no answer (exit 2 or 3) | at most 3 of 20 |
+| Updates flagged (behavior added) | at most 2 of 20 |
+
+`main` at `49b81f8` (not a release) is measured, with 5 runs per side allowed, one update at a time. A project
+whose tests do not run counts as no answer and is not swapped out. Every flag is read by hand.
