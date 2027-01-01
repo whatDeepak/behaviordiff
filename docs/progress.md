@@ -336,6 +336,11 @@ Tag on the merge of the release notes; the release workflow passed.
   jobs and the pnpm 10 one failed its job, each naming what was planted.
 - Not tried: a real project outside the fixtures and these test pull requests.
 
+## Third set of updates on v0.8.0 (2026-12-31)
+
+- 20 updates from 8 new projects, marks committed before the runs. No answer 6 of 20 (mark 3, missed),
+  flagged 2 of 20 (mark 2, met), one of them false. Causes are in `measurements.md`. No tool code changed.
+
 ## Runs with more failures left out, UUIDs normalized (2027-01-01)
 
 - For the 3 `juice` updates with no answer in the third set. The maintainer chose both rules (`decisions.md`).
