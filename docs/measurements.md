@@ -700,3 +700,70 @@ second set had 4 of 20 with no answer on v0.7.0; these are different projects, s
 
 Of the 12 clean answers, 5 are for updates where the tests opened no changed package (d02, d07, d09, d17,
 d19). d17 and d18 (`workerpool`) have 3 tests failing before and after; why was not looked into.
+
+## Marks for a fourth set of updates (written 2027-01-02, before any run of it; FROZEN)
+
+Why: runs with more failures are now left out and UUIDs normalized, both chosen after seeing the third set. Only
+updates they were not shaped by can show whether fewer get no answer. `benign/set4.json` holds 20 updates from 8
+projects not used before.
+
+How they were chosen: projects with a committed `package-lock.json`, bot updates and tests that looked able to run
+offline without a browser, judged from GitHub metadata, nothing run. Then the newest bot commits that change a
+package version: 3 from each of css-tools, domutils, express-validator and postcss-selector-parser, 2 from each of
+xmldom, nest-cli, serialize-javascript and marked-highlight. domutils and marked-highlight are from the same
+authors as htmlparser2 and marked, used earlier. The choice leans toward projects the tool can handle.
+
+| What | Mark |
+| --- | --- |
+| Updates with no answer (exit 2 or 3) | at most 3 of 20 |
+| Updates flagged (behavior added) | at most 2 of 20 |
+
+`main` at `49b81f8` (not a release) is measured, with 5 runs per side allowed, one update at a time. A project
+whose tests do not run counts as no answer and is not swapped out. Every flag is read by hand.
+
+## Fourth set of updates (run 2027-01-02)
+
+No answer for 4 of 20 (mark 3, missed). Flagged 1 of 20 (mark 2, met), and that one is false. No tool code changed
+during the run.
+
+| Updates | Project | Exit |
+| --- | --- | --- |
+| e01, e02 | css-tools (`rollup`) | 0 |
+| e03 | css-tools (`ts-jest`) | 1 |
+| e04 to e06 | domutils | 0 |
+| e07 to e09 | express-validator | 0 |
+| e10 to e12 | postcss-selector-parser | 0 |
+| e13, e14 | xmldom | 3 |
+| e15, e16 | nest-cli | 3 |
+| e17, e18 | serialize-javascript | 0 |
+| e19, e20 | marked-highlight | 0 |
+
+The flag, read by hand:
+
+- e03 (`ts-jest` 29.4.12 to 29.4.14): **false**. All 44 added behaviors are files in jest's transform cache under
+  `/tmp`, and 44 are removed. With the two-character folder left out, the two lists are the same. By its paths, that
+  folder's name comes from the file's hash, which changes with the transformer. The file names are normalized, the
+  folder is not.
+
+No answer, grouped by cause (stderr and stdout of the runs read):
+
+- **xmldom, e13 and e14.** Tests stop at jest's limit of 2000 ms. Some do in all 10 runs of an update (6 tests for
+  e13, 4 for e14), others only in some, so the count of failed tests runs from 5 to 20.
+- **nest-cli, e15 and e16.** Two tests fail in all 10 runs of each update. Others stop at vitest's limit of 5000 ms,
+  a different number each run, so 2 to 8 tests fail.
+
+Every run of these 4 fails, and their failures differ from run to run, which the retries do not cover. Timeouts
+point to a slow machine: an 8 GB laptop with 3 GB for WSL. That was not tested by running them elsewhere.
+
+No run was retried or left out (`Retried` and `LeftOut` are empty in all 20), so this set says nothing about
+whether the rule for runs with more failures helps.
+
+Of the 15 clean answers, 8 are for updates where the tests opened no changed package (e01, e02, e07, e09, e10, e17,
+e18, e19).
+
+Conditions of the run:
+
+- It was cut off twice: the app quit during e07, and on the next try the WSL VM ran out of memory during e07 (the
+  OOM killer ended the run). Each time the partial e07 was removed and run again from the start; finished updates
+  were kept.
+- WSL had 1 GB of swap for e01 to e06 and 4 GB from e07 on.
