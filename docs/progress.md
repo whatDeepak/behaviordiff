@@ -353,3 +353,9 @@ Tag on the merge of the release notes; the release workflow passed.
   chosen on, not proof.
 - The second set was not replayed: its traces predate the move to `/project/work`.
 - Not run: any new update, and no package code with these rules.
+
+## Folder of jest's transform cache normalized (2027-01-02)
+
+- For the one false flag of the fourth set (`e03`). New test failed before and passed after.
+- Replay of the saved `e03` runs: 44 added and 44 removed become 0 and 0. This is the run the rule was made for.
+- Not run: any new update, and no package code with this rule.

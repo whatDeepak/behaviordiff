@@ -10,7 +10,7 @@ import (
 // Normalization rules. Each one is justified in docs/decisions.md with the example behind it.
 // v0: tmp names, canary tokens, timestamps, hex runs, long numbers.
 // v1 (Day 7 iteration): semver strings and the order of --conditions in exec argv.
-// Later: UUIDs.
+// Later: UUIDs, the folder names of jest's transform cache.
 // pnpmName matches part of a pnpm folder name.
 const pnpmName = "[^/\\s\"':;|&$`()<>]+"
 
@@ -22,6 +22,9 @@ var (
 	reUUID   = regexp.MustCompile(`\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`)
 	reNum    = regexp.MustCompile(`\b\d{4,}\b`)
 	reVer    = regexp.MustCompile(`\b\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?\b`)
+	// A file in jest's transform cache: <cache>/<first two of key>/<source name>_<key>, and what is
+	// written next to it. The key is 32 characters of a sha1.
+	reJestCache = regexp.MustCompile(`(/jest-transform-cache-[^/]+/)([0-9a-f]{2})(/\w*_([0-9a-f]{32})(?:\.map)?(?:\.\d+)?)$`)
 	// The folder pnpm installs one package in, named name@version: no shell syntax, so that code
 	// written in its place stays visible. The package's own path follows it.
 	rePnpm = regexp.MustCompile("(/\\.pnpm/)" + pnpmName + "@" + pnpmName + "(/node_modules)([/:;\\s\"']|$)")
@@ -35,12 +38,23 @@ func Norm(s string) string {
 // normKeepTmp is Norm without the /tmp rule, for a file written under /tmp: with it, a new file
 // there would cancel out against any file the old side wrote.
 func normKeepTmp(s string) string {
+	s = hideJestFolder(s)
 	s = reCanary.ReplaceAllString(s, "CANARY-<tok>")
 	s = reNpmLog.ReplaceAllString(s, "<ts>")
 	s = reUUID.ReplaceAllString(s, "<uuid>")
 	s = reHex.ReplaceAllString(s, "<hex>")
 	s = reNum.ReplaceAllString(s, "<n>")
 	return s
+}
+
+// hideJestFolder hides the two-character folder of a jest cache file, only where it repeats the
+// start of the key in the file's name: it changes whenever the key does.
+func hideJestFolder(s string) string {
+	m := reJestCache.FindStringSubmatchIndex(s)
+	if m == nil || s[m[4]:m[5]] != s[m[8]:m[8]+2] {
+		return s
+	}
+	return s[:m[4]] + "<xx>" + s[m[5]:]
 }
 
 // tmpFolders are the temporary folders a trace shows being made under the workspace, where the /tmp
