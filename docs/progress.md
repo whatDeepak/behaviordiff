@@ -360,3 +360,9 @@ Tag on the merge of the release notes; the release workflow passed.
 - No answer 4 of 20 (mark 3, missed), flagged 1 of 20 (mark 2, met), and that flag is false. Causes are in
   `measurements.md`. No tool code changed. No run was retried or left out.
 - The run was cut off twice (app quit, WSL out of memory); swap was raised from 1 GB to 4 GB partway.
+
+## Folder of jest's transform cache normalized (2027-01-02)
+
+- For the one false flag of the fourth set (`e03`). New test failed before and passed after.
+- Replay of the saved `e03` runs: 44 added and 44 removed become 0 and 0. This is the run the rule was made for.
+- Not run: any new update, and no package code with this rule.

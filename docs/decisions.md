@@ -256,6 +256,18 @@ side had one or two more (12 of 30 runs). The retry above does nothing there, si
   goes is likelier to be in all new runs and no old one, and be flagged.
 - Chosen after seeing the third set's results, so that set cannot show how often it helps; a new one is needed.
 
+## 2027-01-02 The folder of a jest transform cache file is normalized
+
+Why: updating `ts-jest` in css-tools (`e03` of the fourth set) reported 44 new files under `/tmp`. Jest keys a cache
+file with a sha1 that the transformer's version is part of, and puts it in a folder named by the key's first two
+characters (`_createCachedFilename` in `@jest/transform` 30.5.2). The name became `<hex>`; the folder did not.
+
+- In `.../jest-transform-cache-*/XX/name_<32 hex>`, also with `.map` or a number after it, `XX` becomes `<xx>`, only
+  if the key starts with `XX`.
+- What this gives up: a new file of exactly this shape matches a cache file of the same source name in another folder.
+  Their names already matched once the key was `<hex>`.
+- Chosen after seeing the fourth set, so that set cannot show how well it works.
+
 ## 2027-01-01 UUIDs are normalized
 
 Why: vitest writes `.vitest-secret-token.14.<UUID>` in every run. The hex and number rules hid only some groups of
