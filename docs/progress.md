@@ -354,6 +354,13 @@ Tag on the merge of the release notes; the release workflow passed.
 - The second set was not replayed: its traces predate the move to `/project/work`.
 - Not run: any new update, and no package code with these rules.
 
+## Fourth set of updates on main (2027-01-02)
+
+- 20 updates from 8 new projects on `main` at `49b81f8`, marks committed before the runs (`benign/set4.json`).
+- No answer 4 of 20 (mark 3, missed), flagged 1 of 20 (mark 2, met), and that flag is false. Causes are in
+  `measurements.md`. No tool code changed. No run was retried or left out.
+- The run was cut off twice (app quit, WSL out of memory); swap was raised from 1 GB to 4 GB partway.
+
 ## Folder of jest's transform cache normalized (2027-01-02)
 
 - For the one false flag of the fourth set (`e03`). New test failed before and passed after.
